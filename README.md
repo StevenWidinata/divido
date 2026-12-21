@@ -1,36 +1,33 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Divido
 
-## Getting Started
+Take a photo of the receipt after a meal with friends, and Divido tells everyone what they owe.
 
-First, run the development server:
+Claude reads every item, add-on, discount, tax (PB1, PPN), service charge and rounding line from the photo. Divido then checks that the lines add up to the printed total, and reads the receipt again if they don't. Then it splits the bill. Any line can be corrected by tapping it.
+
+## Run it locally
 
 ```bash
+npm install
+cp .env.example .env.local   # then put your Anthropic API key in it
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000 on your phone (same Wi-Fi, use your computer's IP) to use the camera.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | What it does |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | Used by `/api/scan` on the server to read the photo. Never sent to the browser. |
+| `SCAN_MODEL` | Optional. Defaults to `claude-opus-5-5`. Set `claude-sonnet-5-5` or `claude-haiku-5-5` to pay less per scan. |
 
-## Learn More
+## Scripts
 
-To learn more about Next.js, take a look at the following resources:
+- `npm run dev`: development server
+- `npm run build`: production build
+- `npm test`: unit tests for the money math (receipt check, split, rounding, parsing)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## How the split works
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- The amount that gets split is the total printed on the receipt, because that's what the table pays. If the items Divido read don't add up to it, the difference is shown so you can fix the misread line.
+- When an even split doesn't land on a round Rp 100, each share is rounded up to the next Rp 100. The extra collected is shown under the stubs.

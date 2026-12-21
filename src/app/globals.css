@@ -1,26 +1,154 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+  Divido: the restaurant table.
+  A bottle-green melamine tray, thermal receipt paper, blue-black print ink,
+  and the red of a cashier's stamp as the one accent.
+*/
+@theme {
+  --color-tray-900: #132820;
+  --color-tray-800: #183229;
+  --color-tray-700: #1e3b31;
+  --color-tray-600: #26493d;
+  --color-tray-500: #305a4b;
+
+  --color-chalk: #edf2ee;
+  --color-chalk-2: #b5c7bd;
+  --color-chalk-3: #93ab9f;
+
+  --color-paper: #f6f6f1;
+  --color-paper-2: #ecece5;
+  --color-ink: #262a33;
+  --color-ink-2: #555b66;
+  --color-ink-3: #6c717b;
+
+  --color-stamp: #b8352a;
+  --color-stamp-soft: #e9a59b;
+
+  --font-sans: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--color-tray-700);
+  color: var(--color-chalk);
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  font-optical-sizing: auto;
+}
+
+::selection {
+  background: var(--color-stamp);
+  color: var(--color-paper);
+}
+
+/* Visible keyboard focus everywhere, in the palette. */
+:focus-visible {
+  outline: 2px solid var(--color-chalk);
+  outline-offset: 2px;
+}
+.paper :focus-visible {
+  outline-color: var(--color-ink);
+}
+
+/* Thermal paper with torn zigzag edges. --tooth is the width of one tooth. */
+.tear-bottom {
+  --tooth: 12px;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg)
+    50% / var(--tooth) 100%;
+}
+.tear-both {
+  --tooth: 12px;
+  mask:
+    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top /
+      var(--tooth) 51% repeat-x,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom /
+      var(--tooth) 51% repeat-x;
+}
+
+.paper-shadow {
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.18)) drop-shadow(0 12px 18px rgb(0 0 0 / 0.22));
+}
+
+/* The printer slot the receipt feeds out of. */
+.slot {
+  background: linear-gradient(#0d1c16, #10221b);
+  box-shadow:
+    inset 0 -1px 0 rgb(255 255 255 / 0.06),
+    0 1px 0 rgb(0 0 0 / 0.3);
+}
+
+/* Printing: thermal printers feed paper in short jerks, hence steps(). */
+@keyframes feed {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+.feed {
+  animation: feed 1.6s steps(28, end) both;
+}
+
+@keyframes tear-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) rotate(var(--tilt, 0deg));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotate(var(--tilt, 0deg));
+  }
+}
+.tear-in {
+  animation: tear-in 0.42s var(--ease-out) both;
+}
+
+/* The print head passing over the photo while Claude reads it. */
+@keyframes head {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(100% - 40px));
+  }
+}
+.print-head {
+  animation: head 1.8s var(--ease-out) infinite alternate;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.rise {
+  animation: rise 0.4s var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feed,
+  .tear-in,
+  .rise {
+    animation: none;
+  }
+  .print-head {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
