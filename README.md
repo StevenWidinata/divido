@@ -14,11 +14,26 @@ npm run dev
 
 Open http://localhost:3000 on your phone (same Wi-Fi, use your computer's IP) to use the camera.
 
+## Shared links (Supabase)
+
+Bills shared by link are stored in Supabase. Locally it runs in Docker:
+
+```bash
+npx supabase start        # first run downloads the images
+npx supabase status -o env  # copy API_URL and SECRET_KEY into .env.local
+```
+
+The schema is in `supabase/migrations/`. Only the Next.js server reads and writes those tables, with the secret key. The `anon` and `authenticated` roles have no grants. A link's random slug lets someone read the bill and tick who has paid. The edit token, kept in the creator's browser, lets them change it. Bills expire after 90 days.
+
+The local API runs on port 54421 (set in `supabase/config.jsonc`) because 54321 was taken on the dev machine.
+
 ## Environment
 
 | Variable | What it does |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Used by `/api/scan` on the server to read the photo. Never sent to the browser. |
+| `SUPABASE_URL` | Supabase API URL. Server only. |
+| `SUPABASE_SECRET_KEY` | Supabase secret key (`sb_secret_…`). Server only, never `NEXT_PUBLIC_`. |
 | `SCAN_MODEL` | Optional. Defaults to `claude-opus-5-5`. Set `claude-sonnet-5-5` or `claude-haiku-5-5` to pay less per scan. |
 
 ## Scripts

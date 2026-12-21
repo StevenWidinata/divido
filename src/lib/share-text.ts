@@ -15,11 +15,14 @@ export function shareText({
   split,
   payer,
   transferInfo,
+  link,
 }: {
   bill: Bill;
   split: SplitResult;
   payer: Person | null;
   transferInfo: string;
+  /** the shared page where friends see their part and tick it as paid */
+  link?: string | null;
 }) {
   const cur = bill.currency;
   const out: string[] = [];
@@ -55,6 +58,10 @@ export function shareText({
   } else if (transferInfo.trim()) {
     out.push("");
     out.push(`Transfer ke ${transferInfo.trim()}`);
+  }
+  if (link) {
+    out.push("");
+    out.push(`Rincian dan tandai sudah transfer: ${link}`);
   }
   // Intl puts a no-break space after "Rp"; plain spaces paste more predictably.
   return out.join("\n").replace(/\u00a0/g, " ");

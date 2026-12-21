@@ -218,11 +218,11 @@ export function Sheet({
         aria-modal="true"
         aria-label={title}
         className={cx(
-          "sheet-panel absolute inset-x-2 bottom-2 max-h-[calc(100%-72px)] overflow-y-auto rounded-[40px] px-5 pt-3 pb-5 transition-transform duration-[380ms] ease-[cubic-bezier(.22,1,.36,1)]",
+          "sheet-panel absolute inset-x-2 bottom-2 max-h-[calc(100%_-_72px)] overflow-y-auto rounded-[40px] px-5 pt-3 pb-5 transition-transform duration-[380ms] ease-[cubic-bezier(.22,1,.36,1)]",
           tone === "lime"
             ? "lime"
             : "bg-[#171b18] shadow-[inset_0_1px_0_rgba(255,255,255,.12),inset_0_0_0_1px_rgba(255,255,255,.07)]",
-          open ? "translate-y-0" : "translate-y-[calc(100%+16px)]",
+          open ? "translate-y-0" : "translate-y-[calc(100%_+_16px)]",
         )}
       >
         <div

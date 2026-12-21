@@ -10,6 +10,8 @@ export type Session = {
   assignments: Assignments;
   payerId: string | null;
   roundTo: RoundTo;
+  /** set once the bill has been shared by link; the token lets this browser update it */
+  share?: { slug: string; editToken: string } | null;
 };
 
 const SESSION_KEY = "divido:session:v2";

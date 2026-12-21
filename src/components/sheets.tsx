@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Check, Copy, MessageCircle, Trash2 } from "lucide-react";
+import { Check, Copy, Link2, MessageCircle, Trash2 } from "lucide-react";
 import { BigButton, cx } from "./ui";
 import { amount, money, parseAmount } from "@/lib/money";
 import type { BillCharge, BillItem } from "@/lib/bill";
@@ -277,6 +277,10 @@ export function ShareForm({
   onRound,
   onTransfer,
   getText,
+  link,
+  linkState,
+  linkError,
+  onRetryLink,
 }: {
   total: number;
   currency: string;
@@ -289,11 +293,25 @@ export function ShareForm({
   onRound: (r: RoundTo) => void;
   onTransfer: (v: string) => void;
   getText: () => string;
+  link: string | null;
+  linkState: "none" | "creating" | "ready" | "error";
+  linkError: string | null;
+  onRetryLink: () => void;
 }) {
   const id = useId();
-  const [done, setDone] = useState<"wa" | "copy" | null>(null);
+  const [done, setDone] = useState<"wa" | "copy" | "link" | null>(null);
 
-  const flash = (k: "wa" | "copy") => {
+  const copyLink = async () => {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      flash("link");
+    } catch {
+      setDone(null);
+    }
+  };
+
+  const flash = (k: "wa" | "copy" | "link") => {
     setDone(k);
     setTimeout(() => setDone((d) => (d === k ? null : d)), 2400);
   };
@@ -375,8 +393,39 @@ export function ShareForm({
         maxLength={80}
       />
 
+      <p className="cap mt-5">Link untuk teman</p>
+      <div className="mt-2 flex min-h-14 items-center gap-3 rounded-[20px] px-4 shadow-[inset_0_0_0_1px_var(--on-lime-18)]">
+        <Link2 aria-hidden className="size-[18px] flex-none" strokeWidth={1.75} />
+        <span className="min-w-0 flex-1 text-[14px] leading-5">
+          {linkState === "ready" && link ? (
+            <span className="block truncate font-mono text-[13px]">{link.replace(/^https?:\/\//, "")}</span>
+          ) : linkState === "error" ? (
+            <span className="block text-[var(--on-lime-60)]">{linkError ?? "Link gagal dibuat."}</span>
+          ) : (
+            <span className="block text-[var(--on-lime-60)]">Menyiapkan link…</span>
+          )}
+          <span className="block text-[12px] leading-4 text-[var(--on-lime-60)]">
+            Teman buka link ini untuk lihat bagiannya dan tandai sudah transfer
+          </span>
+        </span>
+        {linkState === "error" ? (
+          <button type="button" onClick={onRetryLink} className="h-9 flex-none rounded-[18px] bg-screen px-3 text-[13px] font-medium text-lime">
+            Coba lagi
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={copyLink}
+            disabled={!link}
+            className="h-9 flex-none rounded-[18px] bg-[var(--on-lime-08)] px-3 text-[13px] font-medium disabled:opacity-40"
+          >
+            {done === "link" ? "Disalin" : "Salin"}
+          </button>
+        )}
+      </div>
+
       <div className="mt-6 flex flex-col gap-2">
-        <BigButton tone="screen" onClick={openWhatsApp}>
+        <BigButton tone="screen" onClick={openWhatsApp} disabled={linkState === "creating"}>
           {done === "wa" ? (
             <>
               <Check aria-hidden className="size-[18px]" strokeWidth={2} />
@@ -408,7 +457,7 @@ export function ShareForm({
         </button>
       </div>
       <span aria-live="polite" className="sr-only">
-        {done === "copy" ? "Teks disalin" : done === "wa" ? "WhatsApp dibuka" : ""}
+        {done === "copy" ? "Teks disalin" : done === "link" ? "Link disalin" : done === "wa" ? "WhatsApp dibuka" : ""}
       </span>
     </div>
   );

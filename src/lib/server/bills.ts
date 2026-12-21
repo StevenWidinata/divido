@@ -1,0 +1,106 @@
+import "server-only";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { io } from "next/cache";
+import type { SharedBill, Snapshot } from "@/lib/shared";
+
+/**
+ * Shared bills live in Supabase. Only this server module talks to those tables,
+ * with the secret key; the browser never gets database credentials. A bill's
+ * random slug is the capability to read it and tick payments, its edit token
+ * the capability to change it.
+ */
+let client: SupabaseClient | null = null;
+
+export class NotConfiguredError extends Error {}
+
+function db() {
+  if (client) return client;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SECRET_KEY;
+  if (!url || !key) throw new NotConfiguredError("SUPABASE_URL and SUPABASE_SECRET_KEY must be set");
+  client = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  return client;
+}
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+
+function sameHash(a: string, b: string) {
+  const x = Buffer.from(a, "hex");
+  const y = Buffer.from(b, "hex");
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+export async function createBill(snapshot: Snapshot) {
+  const slug = randomBytes(16).toString("base64url"); // 22 chars, 128 bits
+  const editToken = randomBytes(32).toString("base64url");
+  const { error } = await db()
+    .from("shared_bills")
+    .insert({ slug, edit_token_hash: sha256(editToken), snapshot });
+  if (error) throw error;
+
+  // Housekeeping: drop bills past their 90 days. Failure here doesn't matter.
+  void db().from("shared_bills").delete().lt("expires_at", new Date().toISOString()).then(() => undefined);
+
+  return { slug, editToken };
+}
+
+type Row = {
+  id: number;
+  edit_token_hash: string;
+  snapshot: Snapshot;
+  shared_bill_payments: { person_id: string }[];
+};
+
+async function findBill(slug: string): Promise<Row | null> {
+  // Reads the clock for the expiry check: tell Next this is request-time IO.
+  await io();
+  const { data, error } = await db()
+    .from("shared_bills")
+    .select("id, edit_token_hash, snapshot, shared_bill_payments(person_id)")
+    .eq("slug", slug)
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle<Row>();
+  if (error) throw error;
+  return data;
+}
+
+export async function getBill(slug: string): Promise<SharedBill | null> {
+  const row = await findBill(slug);
+  if (!row) return null;
+  const ids = new Set(row.snapshot.people.map((p) => p.id));
+  return {
+    snapshot: row.snapshot,
+    paid: row.shared_bill_payments.map((p) => p.person_id).filter((id) => ids.has(id)),
+  };
+}
+
+export type UpdateResult = "ok" | "not_found" | "forbidden";
+
+export async function updateBill(slug: string, editToken: string, snapshot: Snapshot): Promise<UpdateResult> {
+  const row = await findBill(slug);
+  if (!row) return "not_found";
+  if (!sameHash(row.edit_token_hash, sha256(editToken))) return "forbidden";
+  const { error } = await db()
+    .from("shared_bills")
+    .update({ snapshot, updated_at: new Date().toISOString() })
+    .eq("id", row.id);
+  if (error) throw error;
+  return "ok";
+}
+
+export type PaidResult = "ok" | "not_found" | "unknown_person";
+
+export async function setPaid(slug: string, personId: string, paid: boolean): Promise<PaidResult> {
+  const row = await findBill(slug);
+  if (!row) return "not_found";
+  if (!row.snapshot.people.some((p) => p.id === personId)) return "unknown_person";
+  const table = db().from("shared_bill_payments");
+  const { error } = paid
+    ? await table.upsert({ bill_id: row.id, person_id: personId }, { onConflict: "bill_id,person_id", ignoreDuplicates: true })
+    : await table.delete().eq("bill_id", row.id).eq("person_id", personId);
+  if (error) throw error;
+  return "ok";
+}

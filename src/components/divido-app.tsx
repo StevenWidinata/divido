@@ -34,6 +34,8 @@ import {
   type Session,
 } from "@/lib/session";
 import { shareText } from "@/lib/share-text";
+import { buildSnapshot } from "@/lib/shared";
+import { ShareError, createShare, fetchShared, shareUrl, updateShare } from "@/lib/shared-client";
 
 type View =
   | { kind: "home" }
@@ -183,7 +185,7 @@ export function DividoApp() {
       {view.kind === "result" && session ? (
         <Result
           session={session}
-          onSession={setSession}
+          setSession={setSession}
           transferInfo={transferInfo}
           onTransfer={(v) => {
             setTransferInfo(v);
@@ -481,7 +483,7 @@ function ErrorView({
 
 function Result({
   session,
-  onSession,
+  setSession,
   transferInfo,
   onTransfer,
   onBack,
@@ -489,7 +491,7 @@ function Result({
   scrollRef,
 }: {
   session: Session;
-  onSession: (s: Session) => void;
+  setSession: React.Dispatch<React.SetStateAction<Session | null>>;
   transferInfo: string;
   onTransfer: (v: string) => void;
   onBack: () => void;
@@ -510,10 +512,12 @@ function Result({
     [bill, people, mode, assignments, roundTo],
   );
   const payer = people.find((p) => p.id === payerId) ?? null;
+  const shared = useSharedBill(session, split, transferInfo, setSession);
   const indexOf = (id: string) => people.findIndex((p) => p.id === id);
 
-  const patch = (next: Partial<Session>) => onSession({ ...session, ...next });
-  const patchBill = (next: Partial<Bill>) => patch({ bill: { ...bill, ...next } });
+  // Functional updates, so async work (sharing) never writes over newer edits.
+  const patch = (next: Partial<Session>) => setSession((s) => (s ? { ...s, ...next } : s));
+  const patchBill = (next: Partial<Bill>) => setSession((s) => (s ? { ...s, bill: { ...s.bill, ...next } } : s));
 
   const openEdit = (t: EditTarget) => {
     setShareOpen(false);
@@ -590,7 +594,7 @@ function Result({
   return (
     <>
       <div ref={scrollRef} className="absolute inset-0 z-10 overflow-y-auto overscroll-contain">
-        <div className="px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[calc(max(20px,env(safe-area-inset-bottom))+96px)] sm:pt-16">
+        <div className="px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[calc(max(20px,env(safe-area-inset-bottom))_+_96px)] sm:pt-16">
           <div className="flex items-center justify-between">
             <button type="button" onClick={onBack} aria-label="Kembali ke awal" className="cb gls">
               <ChevronLeft aria-hidden className="size-5" strokeWidth={1.75} />
@@ -839,12 +843,21 @@ function Result({
           </div>
 
           {/* shares */}
-          <p className="cap mt-6">Tagihan per orang</p>
+          <div className="mt-6 flex items-baseline justify-between gap-3">
+            <p className="cap">Tagihan per orang</p>
+            {session.share && people.length > 1 && (
+              <p className="text-[12px] text-ink/40 tabular">
+                {shared.paid.filter((id) => id !== payerId).length} dari {people.length - (payer ? 1 : 0)} sudah transfer
+              </p>
+            )}
+          </div>
           <ul className="mt-2 flex flex-col gap-2">
             {split.shares.map((sh, i) => {
               const isPayer = payer?.id === sh.person.id && people.length > 1;
-              const meta =
-                mode === "equal"
+              const hasPaid = shared.paid.includes(sh.person.id);
+              const meta = hasPaid
+                ? "Sudah transfer"
+                : mode === "equal"
                   ? "Bagi rata"
                   : `${sh.lines.length} item${sh.lines.some((l) => l.sharedBy > 1) ? ", ada yang dibagi" : ""}`;
               return (
@@ -864,13 +877,16 @@ function Result({
                     <span
                       className={cx(
                         "mt-0.5 block truncate text-[12px] leading-4",
-                        isPayer ? "text-[var(--on-lime-60)]" : "text-ink/50",
+                        isPayer ? "text-[var(--on-lime-60)]" : hasPaid ? "text-lime" : "text-ink/50",
                       )}
                     >
                       {isPayer ? "Bayar ke kasir, menerima transfer" : meta}
                     </span>
                   </span>
-                  <Rolling text={amount(sh.amount, cur)} className="font-mono text-[15px] tabular" />
+                  <Rolling
+                    text={amount(sh.amount, cur)}
+                    className={cx("font-mono text-[15px] tabular", hasPaid && !isPayer && "text-ink/45 line-through")}
+                  />
                 </li>
               );
             })}
@@ -888,6 +904,7 @@ function Result({
           <BigButton onClick={() => {
               setEdit(null);
               setShareOpen(true);
+              void shared.ensure();
             }}>
             <Send aria-hidden className="size-[18px]" strokeWidth={1.75} />
             Kirim tagihan ke grup
@@ -975,7 +992,11 @@ function Result({
           onPayer={(id) => patch({ payerId: id })}
           onRound={(r) => patch({ roundTo: r })}
           onTransfer={onTransfer}
-          getText={() => shareText({ bill, split, payer, transferInfo })}
+          link={shared.link}
+          linkState={shared.state}
+          linkError={shared.error}
+          onRetryLink={shared.ensure}
+          getText={() => shareText({ bill, split, payer, transferInfo, link: shared.link })}
         />
       </Sheet>
     </>
@@ -984,4 +1005,92 @@ function Result({
 
 function fmtQty(q: number) {
   return Number.isInteger(q) ? String(q) : q.toFixed(2).replace(".", ",");
+}
+
+type LinkState = "none" | "creating" | "ready" | "error";
+
+/**
+ * Keeps a shared bill in step with this browser: creates the link on demand,
+ * sends edits to it, and polls who has marked themselves as paid.
+ */
+function useSharedBill(
+  session: Session,
+  split: SplitResult,
+  transferInfo: string,
+  setSession: React.Dispatch<React.SetStateAction<Session | null>>,
+) {
+  const share = session.share ?? null;
+  const [state, setState] = useState<LinkState>("none");
+  const [error, setError] = useState<string | null>(null);
+  const [paid, setPaid] = useState<string[]>([]);
+  const snapshot = useMemo(() => buildSnapshot(session, split, transferInfo), [session, split, transferInfo]);
+  const snapshotKey = JSON.stringify(snapshot);
+  const sentKey = useRef<string | null>(null);
+  const creating = useRef(false);
+
+  const ensure = useCallback(async () => {
+    if (share || creating.current) return;
+    creating.current = true;
+    setState("creating");
+    setError(null);
+    try {
+      const created = await createShare(snapshot);
+      sentKey.current = snapshotKey;
+      setSession((s) => (s ? { ...s, share: created } : s));
+      setState("ready");
+    } catch (e) {
+      setState("error");
+      setError(e instanceof ShareError ? e.message : "Link gagal dibuat.");
+    } finally {
+      creating.current = false;
+    }
+  }, [share, snapshot, snapshotKey, setSession]);
+
+  // Send edits to the shared page, a moment after the last change.
+  useEffect(() => {
+    if (!share || sentKey.current === snapshotKey) return;
+    const t = setTimeout(() => {
+      updateShare(share, JSON.parse(snapshotKey))
+        .then(() => {
+          sentKey.current = snapshotKey;
+        })
+        .catch((e) => {
+          // The link expired or isn't ours any more: forget it; the next share makes a new one.
+          if (e instanceof ShareError && (e.status === 404 || e.status === 403)) {
+            setSession((s) => (s ? { ...s, share: null } : s));
+          }
+        });
+    }, 800);
+    return () => clearTimeout(t);
+  }, [share, snapshotKey, setSession]);
+
+  // Who has paid: on open, when the tab comes back, and every 20 seconds.
+  useEffect(() => {
+    if (!share) return;
+    let alive = true;
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      fetchShared(share.slug)
+        .then((b) => {
+          if (alive) setPaid(b.paid);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const t = setInterval(load, 20000);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [share]);
+
+  return {
+    state: share ? ("ready" as const) : state,
+    error,
+    link: share ? shareUrl(share.slug) : null,
+    paid: share ? paid : [],
+    ensure,
+  };
 }
