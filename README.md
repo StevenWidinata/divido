@@ -29,5 +29,13 @@ Open http://localhost:3000 on your phone (same Wi-Fi, use your computer's IP) to
 
 ## How the split works
 
-- The amount that gets split is the total printed on the receipt, because that's what the table pays. If the items Divido read don't add up to it, the difference is shown so you can fix the misread line.
-- When an even split doesn't land on a round Rp 100, each share is rounded up to the next Rp 100. The extra collected is shown under the stubs.
+- **Bagi rata** splits the total printed on the receipt evenly, because that's what the table pays. If the items Divido read don't add up to it, the difference is shown so you can fix the misread line.
+- **Per item**: pick a person, then tap what they ate. Shared items are split between everyone who picked them. Items nobody picked are split across the whole table. Tax, service, discounts and rounding are spread in proportion to what each person ordered, so the shares add up to the printed total exactly.
+- Shares can be rounded up per person to Rp 100, 500 or 1.000. The extra collected is shown.
+- **Kirim tagihan** picks who paid the cashier, adds an optional bank or e-wallet line, and opens WhatsApp with the breakdown or copies it.
+
+Names, the transfer line and the last bill are kept in this browser only (localStorage).
+
+## Design
+
+The look follows [margin-finance](https://uberdesigner.ai/t/margin-finance) from uberdesigner (free template): dark glass on a near-black green stage, warm white ink, one lime accent, Geist and Geist Mono.

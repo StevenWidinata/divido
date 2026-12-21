@@ -92,28 +92,3 @@ export function billTotals(b: Bill): BillTotals {
   const diff = b.printedTotal == null ? 0 : roundMoney(b.printedTotal - computed, c);
   return { itemsSum, computed, payable, diff };
 }
-
-export const STORAGE_KEY = "divido:bill:v1";
-
-export type SavedState = { bill: Bill; people: number };
-
-export function loadSaved(): SavedState | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedState;
-    if (!parsed?.bill || !Array.isArray(parsed.bill.items)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function save(state: SavedState | null) {
-  try {
-    if (state) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Private mode or storage full: the bill still works, it just won't survive a reload.
-  }
-}

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { checkReceipt, type Receipt } from "../receipt";
-import { splitEqually } from "../split";
+import { allocate, computeSplit } from "../split";
+import { shareText } from "../share-text";
+import type { Bill } from "../bill";
+import type { Person } from "../people";
 import { parseAmount, money } from "../money";
 import { billFromReceipt, billTotals } from "../bill";
-import { SAMPLE_BILL } from "../sample";
+import { SAMPLE_BILL, SAMPLE_SPLIT } from "../sample";
 
 const base: Receipt = {
   is_receipt: true,
@@ -43,29 +46,104 @@ describe("checkReceipt", () => {
   });
 });
 
-describe("splitEqually", () => {
+const bill = (items: number[], total: number): Bill => ({
+  merchant: "T",
+  currency: "IDR",
+  items: items.map((v, i) => ({ id: `i${i}`, name: `Item ${i}`, quantity: 1, lineTotal: v })),
+  charges: [{ id: "c", label: "Tax", kind: "tax", amount: total - items.reduce((a, b) => a + b, 0) }],
+  printedTotal: total,
+  pricesIncludeTax: false,
+  notes: [],
+  scannedAt: "2026-12-21T12:00:00Z",
+});
+const people = (n: number): Person[] => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `P${i}` }));
+
+describe("computeSplit, equal", () => {
   it("splits evenly when it divides", () => {
-    expect(splitEqually(120000, 4, "IDR")).toMatchObject({ share: 30000, over: 0 });
+    const r = computeSplit({ bill: bill([100000], 120000), people: people(4), mode: "equal", assignments: {}, roundTo: 100 });
+    expect(r.shares.map((s) => s.amount)).toEqual([30000, 30000, 30000, 30000]);
+    expect(r.over).toBe(0);
   });
   it("rounds rupiah shares up to Rp 100 and reports the excess", () => {
-    const s = splitEqually(211300, 4, "IDR");
-    expect(s.share).toBe(52900);
-    expect(s.over).toBe(300);
-    expect(s.share * 4).toBeGreaterThanOrEqual(211300);
+    const r = computeSplit({ bill: bill([183000], 211300), people: people(4), mode: "equal", assignments: {}, roundTo: 100 });
+    expect(r.shares.every((s) => s.amount === 52900)).toBe(true);
+    expect(r.over).toBe(300);
+  });
+  it("without rounding, shares add up to the exact total", () => {
+    const r = computeSplit({ bill: bill([183000], 211300), people: people(3), mode: "equal", assignments: {}, roundTo: 0 });
+    expect(r.collected).toBe(211300);
+    expect(r.over).toBe(0);
   });
   it("never collects less than the bill", () => {
     for (let total = 1000; total < 500000; total += 7777) {
       for (let n = 1; n <= 12; n++) {
-        const s = splitEqually(total, n, "IDR");
-        expect(s.share * n).toBeGreaterThanOrEqual(total);
-        expect(s.over).toBeLessThan(100 * n);
+        for (const roundTo of [0, 100, 500, 1000] as const) {
+          const r = computeSplit({ bill: bill([total], total), people: people(n), mode: "equal", assignments: {}, roundTo });
+          expect(r.collected).toBeGreaterThanOrEqual(total);
+          expect(r.over).toBeLessThan(Math.max(1, roundTo) * n);
+        }
       }
     }
   });
-  it("handles cents currencies", () => {
-    const s = splitEqually(100, 3, "USD");
-    expect(s.share).toBe(33.34);
-    expect(s.over).toBe(0.02);
+});
+
+describe("computeSplit, per item", () => {
+  const b = bill([60000, 30000, 10000], 115000); // 15% on top
+  it("spreads tax in proportion to what each person ordered", () => {
+    const r = computeSplit({
+      bill: b,
+      people: people(2),
+      mode: "items",
+      assignments: { i0: ["p0"], i1: ["p1"], i2: ["p0", "p1"] },
+      roundTo: 0,
+    });
+    // p0: 60000 + 5000 = 65000 -> 74750; p1: 30000 + 5000 = 35000 -> 40250
+    expect(r.shares.map((s) => s.amount)).toEqual([74750, 40250]);
+    expect(r.collected).toBe(115000);
+    expect(r.unassigned).toHaveLength(0);
+  });
+  it("splits items nobody picked across everyone", () => {
+    const r = computeSplit({ bill: b, people: people(2), mode: "items", assignments: { i0: ["p0"] }, roundTo: 0 });
+    expect(r.unassigned.map((i) => i.id)).toEqual(["i1", "i2"]);
+    // p0: 60000 + 20000 = 80000 -> 92000; p1: 20000 -> 23000
+    expect(r.shares.map((s) => s.amount)).toEqual([92000, 23000]);
+  });
+  it("ignores people who were removed", () => {
+    const r = computeSplit({ bill: b, people: people(2), mode: "items", assignments: { i0: ["gone"] }, roundTo: 0 });
+    expect(r.unassigned.map((i) => i.id)).toContain("i0");
+    expect(r.collected).toBe(115000);
+  });
+  it("always adds up to the total when not rounding", () => {
+    const awkward = bill([33333, 12345, 999], 54321);
+    const r = computeSplit({
+      bill: awkward,
+      people: people(3),
+      mode: "items",
+      assignments: { i0: ["p0", "p1", "p2"], i1: ["p1"], i2: ["p2", "p0"] },
+      roundTo: 0,
+    });
+    expect(r.collected).toBe(54321);
+  });
+});
+
+describe("allocate", () => {
+  it("gives leftover rupiah to the largest remainders", () => {
+    expect(allocate([33.4, 33.3, 33.3], 100, "IDR")).toEqual([34, 33, 33]);
+  });
+  it("works in cents for other currencies", () => {
+    expect(allocate([10 / 3, 10 / 3, 10 / 3], 10, "USD")).toEqual([3.34, 3.33, 3.33]);
+  });
+});
+
+describe("shareText", () => {
+  it("lists everyone, marks the payer and adds transfer details", () => {
+    const b2 = bill([100000], 120000);
+    const ps = people(3);
+    const r = computeSplit({ bill: b2, people: ps, mode: "equal", assignments: {}, roundTo: 100 });
+    const t = shareText({ bill: b2, split: r, payer: ps[0], transferInfo: "BCA 123" });
+    expect(t).toContain("P0: *Rp 40.000* (sudah bayar ke kasir)");
+    expect(t).toContain("P2: *Rp 40.000*");
+    expect(t).toContain("Transfer ke P0: BCA 123");
   });
 });
 
@@ -96,5 +174,9 @@ describe("bill", () => {
   });
   it("the sample receipt adds up", () => {
     expect(billTotals(SAMPLE_BILL)).toMatchObject({ computed: 211300, diff: 0 });
+  });
+  it("the sample per-item split adds up", () => {
+    expect(SAMPLE_SPLIT.collected).toBeGreaterThanOrEqual(211300);
+    expect(SAMPLE_SPLIT.unassigned).toHaveLength(0);
   });
 });

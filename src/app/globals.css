@@ -1,154 +1,209 @@
 @import "tailwindcss";
 
 /*
-  Divido: the restaurant table.
-  A bottle-green melamine tray, thermal receipt paper, blue-black print ink,
-  and the red of a cashier's stamp as the one accent.
+  Divido, after uberdesigner's margin-finance: dark glass on a near-black green
+  stage, warm white ink, and lime as the one accent.
 */
 @theme {
-  --color-tray-900: #132820;
-  --color-tray-800: #183229;
-  --color-tray-700: #1e3b31;
-  --color-tray-600: #26493d;
-  --color-tray-500: #305a4b;
+  --color-page: #040504;
+  --color-screen: #0a0c0b;
+  --color-frame: #141614;
+  --color-ink: #f3f2e9;
+  --color-lime: #e3f35a;
+  --color-warn: #f2a65a;
 
-  --color-chalk: #edf2ee;
-  --color-chalk-2: #b5c7bd;
-  --color-chalk-3: #93ab9f;
-
-  --color-paper: #f6f6f1;
-  --color-paper-2: #ecece5;
-  --color-ink: #262a33;
-  --color-ink-2: #555b66;
-  --color-ink-3: #6c717b;
-
-  --color-stamp: #b8352a;
-  --color-stamp-soft: #e9a59b;
-
-  --font-sans: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html {
-  background: var(--color-tray-700);
-  color: var(--color-chalk);
-  -webkit-tap-highlight-color: transparent;
+:root {
+  --stage-ground: radial-gradient(1100px 680px at 50% 48%, #121513 0%, #090b0a 58%, #050605 100%);
+  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.035));
+  --glass-rims: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --well: rgba(0, 0, 0, 0.28);
+  --on-lime-60: rgba(10, 12, 11, 0.6);
+  --on-lime-08: rgba(10, 12, 11, 0.08);
+  --on-lime-18: rgba(10, 12, 11, 0.18);
 }
 
+html {
+  background: var(--color-page);
+  color: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+}
 body {
   font-family: var(--font-sans);
-  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
-  background: var(--color-stamp);
-  color: var(--color-paper);
+  background: var(--color-lime);
+  color: var(--color-screen);
 }
-
-/* Visible keyboard focus everywhere, in the palette. */
 :focus-visible {
-  outline: 2px solid var(--color-chalk);
+  outline: 2px solid var(--color-lime);
   outline-offset: 2px;
 }
-.paper :focus-visible {
-  outline-color: var(--color-ink);
+.lime :focus-visible,
+.lime:focus-visible {
+  outline-color: var(--color-screen);
 }
 
-/* Thermal paper with torn zigzag edges. --tooth is the width of one tooth. */
-.tear-bottom {
-  --tooth: 12px;
-  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg)
-    50% / var(--tooth) 100%;
-}
-.tear-both {
-  --tooth: 12px;
-  mask:
-    conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top /
-      var(--tooth) 51% repeat-x,
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom /
-      var(--tooth) 51% repeat-x;
+@layer components {
+  /* frosted glass panel */
+  .gls {
+    background: var(--glass);
+    box-shadow: var(--glass-rims);
+    backdrop-filter: blur(26px) saturate(150%);
+    -webkit-backdrop-filter: blur(26px) saturate(150%);
+  }
+  .lime {
+    background: var(--color-lime);
+    color: var(--color-screen);
+  }
+  /* small uppercase caption above a group */
+  .cap {
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: rgb(243 242 233 / 0.45);
+  }
+  .lime .cap {
+    color: rgb(10 12 11 / 0.5);
+  }
+  /* round 44px icon button */
+  .cb {
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--color-ink);
+    transition:
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .cb:active {
+    transform: scale(0.96);
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  /* person mark: initials in a circle */
+  .mk {
+    display: grid;
+    place-items: center;
+    flex: none;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+  .mk-0 {
+    background: var(--color-lime);
+    color: var(--color-screen);
+  }
+  .mk-1 {
+    background: var(--color-ink);
+    color: var(--color-screen);
+  }
+  .mk-2 {
+    background: rgb(243 242 233 / 0.12);
+    color: var(--color-ink);
+  }
+  .field {
+    height: 48px;
+    width: 100%;
+    border-radius: 16px;
+    padding: 0 16px;
+    font-size: 16px;
+    color: var(--color-ink);
+    background: var(--well);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+    font-variant-numeric: tabular-nums;
+  }
+  .field::placeholder {
+    color: rgb(243 242 233 / 0.35);
+  }
+  .field:focus,
+  .field:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 1.5px var(--color-lime);
+  }
+  .lime .field {
+    background: var(--on-lime-08);
+    color: var(--color-screen);
+    box-shadow: inset 0 0 0 1px var(--on-lime-18);
+  }
+  .lime .field::placeholder {
+    color: rgb(10 12 11 / 0.45);
+  }
+  .lime .field:focus {
+    box-shadow: inset 0 0 0 1.5px var(--color-screen);
+  }
 }
 
-.paper-shadow {
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.18)) drop-shadow(0 12px 18px rgb(0 0 0 / 0.22));
-}
-
-/* The printer slot the receipt feeds out of. */
-.slot {
-  background: linear-gradient(#0d1c16, #10221b);
-  box-shadow:
-    inset 0 -1px 0 rgb(255 255 255 / 0.06),
-    0 1px 0 rgb(0 0 0 / 0.3);
-}
-
-/* Printing: thermal printers feed paper in short jerks, hence steps(). */
-@keyframes feed {
-  from {
+/* Rolling digits: the old value rolls up and out, the new one rolls in from below. */
+@keyframes roll-out {
+  to {
     transform: translateY(-100%);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-.feed {
-  animation: feed 1.6s steps(28, end) both;
-}
-
-@keyframes tear-in {
-  from {
     opacity: 0;
-    transform: translateY(-10px) rotate(var(--tilt, 0deg));
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) rotate(var(--tilt, 0deg));
   }
 }
-.tear-in {
-  animation: tear-in 0.42s var(--ease-out) both;
+@keyframes roll-in {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+.roll-out {
+  animation: roll-out 0.42s var(--ease-out) both;
+}
+.roll-in {
+  animation: roll-in 0.48s var(--ease-out) both;
 }
 
-/* The print head passing over the photo while Claude reads it. */
-@keyframes head {
+/* the lime scan line passing over the photo while it is read */
+@keyframes scan {
   from {
     transform: translateY(0);
   }
   to {
-    transform: translateY(calc(100% - 40px));
+    transform: translateY(calc(100% - 3px));
   }
 }
-.print-head {
-  animation: head 1.8s var(--ease-out) infinite alternate;
+.scan-line {
+  animation: scan 1.6s var(--ease-out) infinite alternate;
 }
 
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+    transform: translateY(10px);
   }
 }
 .rise {
-  animation: rise 0.4s var(--ease-out) both;
+  animation: rise 0.42s var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .feed,
-  .tear-in,
-  .rise {
-    animation: none;
-  }
-  .print-head {
+  .roll-out {
     animation: none;
     opacity: 0;
   }
-}
-
-.tabular {
-  font-variant-numeric: tabular-nums;
+  .roll-in,
+  .rise {
+    animation: none;
+  }
+  .scan-line {
+    animation: none;
+    opacity: 0;
+  }
+  .gls,
+  .sheet-panel,
+  .seg-pill {
+    transition: none !important;
+  }
 }

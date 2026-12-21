@@ -1,63 +1,104 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Camera, ImageUp, RotateCcw, X } from "lucide-react";
-import { ReceiptPaper } from "./receipt-paper";
-import { PeopleStepper, Stubs } from "./stubs";
-import { prepareImage } from "@/lib/image";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  billFromReceipt,
-  billTotals,
-  loadSaved,
-  save,
-  type Bill,
-} from "@/lib/bill";
+  AlertTriangle,
+  ArrowUpRight,
+  Camera,
+  Check,
+  ChevronLeft,
+  ImageUp,
+  Minus,
+  Pencil,
+  Plus,
+  ReceiptText,
+  RotateCcw,
+  Send,
+} from "lucide-react";
+import { BigButton, Mark, Rolling, Segment, Sheet, Shell, cx } from "./ui";
+import { ChargeForm, ItemForm, PersonForm, ShareForm, TotalForm } from "./sheets";
+import { prepareImage } from "@/lib/image";
+import { billFromReceipt, billTotals, newId, type Bill } from "@/lib/bill";
+import { amount, money } from "@/lib/money";
+import { nextDefaultName, type Person } from "@/lib/people";
 import type { Receipt, ReceiptCheck } from "@/lib/receipt";
-import { SAMPLE_BILL } from "@/lib/sample";
-import { money } from "@/lib/money";
-import { splitEqually } from "@/lib/split";
+import { computeSplit, type SplitResult } from "@/lib/split";
+import { SAMPLE_BILL, SAMPLE_SPLIT } from "@/lib/sample";
+import {
+  loadLastPeople,
+  loadSession,
+  loadTransferInfo,
+  newSession,
+  saveSession,
+  saveTransferInfo,
+  type Session,
+} from "@/lib/session";
+import { shareText } from "@/lib/share-text";
 
 type View =
-  | { kind: "idle" }
+  | { kind: "home" }
   | { kind: "reading"; preview: string; startedAt: number }
-  | { kind: "result"; bill: Bill; fresh: boolean }
+  | { kind: "result" }
   | { kind: "error"; message: string; preview?: string };
 
 type ScanResponse = { receipt: Receipt; check: ReceiptCheck; attempts: number } | { error: string };
 
+type EditTarget =
+  | { kind: "item"; id: string }
+  | { kind: "charge"; id: string }
+  | { kind: "total" }
+  | { kind: "person"; id: string };
+
+const MAX_PEOPLE = 30;
+
+const dayFmt = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long" });
+const shortFmt = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
 export function DividoApp() {
-  const [view, setView] = useState<View>({ kind: "idle" });
-  const [people, setPeople] = useState(2);
+  const [view, setView] = useState<View>({ kind: "home" });
+  const [session, setSession] = useState<Session | null>(null);
+  const [count, setCount] = useState(2);
+  const [transferInfo, setTransferInfo] = useState("");
+  const [today, setToday] = useState<string | null>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-
-  // Bring back the last bill after a reload, so nobody has to scan twice.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const countRef = useRef(count);
   useEffect(() => {
-    const saved = loadSaved();
+    countRef.current = count;
+  }, [count]);
+
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect -- reading this device's saved state once, after hydration */
+    const saved = loadSession();
+    const last = loadLastPeople();
+    setTransferInfo(loadTransferInfo());
+    setToday(dayFmt.format(new Date()));
+    if (last) setCount(last.length);
     if (saved) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- reading localStorage once on mount
-      setPeople(saved.people);
-      setView({ kind: "result", bill: saved.bill, fresh: false });
+      setSession(saved);
+      setView({ kind: "result" });
     }
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
   useEffect(() => {
-    if (view.kind === "result") save({ bill: view.bill, people });
-  }, [view, people]);
+    if (session) saveSession(session);
+  }, [session]);
+
+  const toTop = () => scrollRef.current?.scrollTo({ top: 0 });
 
   const scan = useCallback(async (file: File) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-
     let preview: string | undefined;
     try {
       const image = await prepareImage(file);
       preview = image.previewUrl;
       setView({ kind: "reading", preview, startedAt: Date.now() });
-      window.scrollTo({ top: 0 });
-
+      toTop();
       const res = await fetch("/api/scan", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -69,9 +110,7 @@ export function DividoApp() {
         data = (await res.json()) as ScanResponse;
       } catch {
         throw new Error(
-          res.status === 413
-            ? "Fotonya terlalu besar. Coba foto ulang."
-            : "Server tidak menjawab dengan benar. Coba lagi.",
+          res.status === 413 ? "Fotonya terlalu besar. Coba foto ulang." : "Server tidak menjawab dengan benar. Coba lagi.",
         );
       }
       if (!res.ok || "error" in data) {
@@ -81,8 +120,9 @@ export function DividoApp() {
       if (bill.items.length === 0) {
         throw new Error("Tidak ada item yang terbaca. Foto lebih dekat dan pastikan seluruh struk terlihat.");
       }
-      setView({ kind: "result", bill, fresh: true });
-      window.scrollTo({ top: 0 });
+      setSession(newSession(bill, countRef.current, loadLastPeople()));
+      setView({ kind: "result" });
+      toTop();
     } catch (e) {
       if (controller.signal.aborted) return;
       const message =
@@ -101,13 +141,7 @@ export function DividoApp() {
     if (file) void scan(file);
   };
 
-  const reset = () => {
-    abortRef.current?.abort();
-    save(null);
-    setView({ kind: "idle" });
-  };
-
-  // Desktop: drop or paste a photo anywhere on the page.
+  // Laptop: drop or paste a photo anywhere.
   useEffect(() => {
     if (view.kind === "reading") return;
     const onDrop = (e: DragEvent) => {
@@ -135,194 +169,194 @@ export function DividoApp() {
 
   const pickCamera = () => cameraRef.current?.click();
   const pickGallery = () => galleryRef.current?.click();
+  const goHome = () => {
+    abortRef.current?.abort();
+    setView({ kind: "home" });
+    toTop();
+  };
 
   return (
-    <div className="mx-auto flex min-h-svh max-w-[1180px] flex-col px-5 sm:px-8">
-      <input
-        ref={cameraRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden
-        onChange={onFile}
-      />
-      <input
-        ref={galleryRef}
-        type="file"
-        accept="image/*"
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden
-        onChange={onFile}
-      />
+    <Shell>
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden onChange={onFile} />
+      <input ref={galleryRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden onChange={onFile} />
 
-      <header className="flex h-16 items-center justify-between">
-        <button
-          type="button"
-          onClick={view.kind === "reading" ? undefined : reset}
-          className="rounded-md text-[19px] font-semibold tracking-[-0.01em]"
-          aria-label="Divido, kembali ke awal"
-        >
-          Divido
-        </button>
-        {view.kind === "result" && (
-          <button
-            type="button"
-            onClick={pickCamera}
-            className="flex h-9 items-center gap-2 rounded-full bg-tray-600 px-4 text-[14px] text-chalk transition-colors duration-150 hover:bg-tray-500"
-          >
-            <Camera aria-hidden className="size-4" strokeWidth={1.75} />
-            Struk baru
-          </button>
-        )}
-      </header>
-
-      <main className="flex flex-1 flex-col pb-16">
-        {view.kind === "idle" && <Hero onCamera={pickCamera} onGallery={pickGallery} />}
-        {view.kind === "reading" && (
-          <Reading
-            preview={view.preview}
-            startedAt={view.startedAt}
-            people={people}
-            onPeople={setPeople}
-            onCancel={reset}
-          />
-        )}
-        {view.kind === "error" && (
-          <ErrorView
-            message={view.message}
-            preview={view.preview}
-            onCamera={pickCamera}
-            onGallery={pickGallery}
-          />
-        )}
-        {view.kind === "result" && (
-          <Result
-            bill={view.bill}
-            fresh={view.fresh}
-            people={people}
-            onPeople={setPeople}
-            onBill={(bill) => setView({ kind: "result", bill, fresh: false })}
-          />
-        )}
-      </main>
-    </div>
-  );
-}
-
-function PrimaryButton({
-  children,
-  onClick,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex h-12 items-center justify-center gap-2.5 rounded-full bg-paper px-6 text-[16px] font-medium text-ink shadow-[0_1px_0_rgb(255_255_255/0.4)_inset,0_6px_16px_rgb(0_0_0/0.18)] transition-[transform,background-color] duration-150 hover:bg-white active:scale-[0.97]"
-    >
-      {children}
-    </button>
-  );
-}
-
-function SecondaryButton({
-  children,
-  onClick,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex h-12 items-center justify-center gap-2.5 rounded-full px-5 text-[16px] text-chalk ring-1 ring-chalk/20 transition-[transform,background-color] duration-150 ring-inset hover:bg-tray-600 active:scale-[0.97]"
-    >
-      {children}
-    </button>
-  );
-}
-
-function Hero({ onCamera, onGallery }: { onCamera: () => void; onGallery: () => void }) {
-  return (
-    <section className="grid flex-1 items-center gap-12 pt-6 lg:grid-cols-[1fr_380px] lg:gap-20 lg:pt-0">
-      <div className="max-w-[38rem]">
-        <h1 className="text-[40px] leading-[1.04] font-semibold tracking-[-0.025em] text-balance sm:text-[56px] lg:text-[64px]">
-          Foto struknya, langsung tahu siapa bayar berapa
-        </h1>
-        <p className="mt-5 max-w-[30rem] text-[18px] leading-7 text-chalk-2">
-          Divido membaca setiap item, pajak dan service dari foto struk, mengecek totalnya, lalu
-          membagi tagihan ke semua yang ikut makan. Tanpa mengetik satu angka pun.
-        </p>
-        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          <PrimaryButton onClick={onCamera}>
-            <Camera aria-hidden className="size-5" strokeWidth={1.75} />
-            Foto struk
-          </PrimaryButton>
-          <SecondaryButton onClick={onGallery}>
-            <ImageUp aria-hidden className="size-5" strokeWidth={1.5} />
-            Pilih dari galeri
-          </SecondaryButton>
-        </div>
-        <p className="mt-4 hidden text-[14px] text-chalk-3 lg:block">
-          Di laptop, tarik foto struk ke halaman ini atau tempel dengan Ctrl+V.
-        </p>
-      </div>
-
-      <div aria-label="Contoh hasil" role="img" className="mx-auto w-full max-w-[380px] select-none">
-        <PrintedReceipt bill={SAMPLE_BILL} animate />
-        <div className="mt-5 px-1">
-          <Stubs total={billTotals(SAMPLE_BILL).payable} people={4} currency="IDR" delayMs={1700} />
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/** The paper feeding out of the printer slot. */
-function PrintedReceipt({
-  bill,
-  animate,
-  editable,
-  onChange,
-}: {
-  bill: Bill;
-  animate: boolean;
-  editable?: boolean;
-  onChange?: (b: Bill) => void;
-}) {
-  return (
-    <div>
-      <div className="slot relative z-10 mx-[-10px] h-3 rounded-full" aria-hidden />
-      <div className="-mt-1.5 overflow-hidden px-1 pb-6">
-        <div className={animate ? "feed" : undefined}>
-          <div className="paper-shadow">
-            <div className="tear-bottom">
-              <ReceiptPaper bill={bill} editable={editable} onChange={onChange} />
-            </div>
+      {view.kind === "result" && session ? (
+        <Result
+          session={session}
+          onSession={setSession}
+          transferInfo={transferInfo}
+          onTransfer={(v) => {
+            setTransferInfo(v);
+            saveTransferInfo(v);
+          }}
+          onBack={goHome}
+          onNewScan={pickCamera}
+          scrollRef={scrollRef}
+        />
+      ) : (
+        <div ref={scrollRef} className="absolute inset-0 z-10 overflow-y-auto overscroll-contain">
+          <div className="px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))] sm:pt-16">
+            {view.kind === "home" && (
+              <Home
+                today={today}
+                session={session}
+                onCamera={pickCamera}
+                onGallery={pickGallery}
+                onResume={() => setView({ kind: "result" })}
+              />
+            )}
+            {view.kind === "reading" && (
+              <Reading preview={view.preview} startedAt={view.startedAt} count={count} onCount={setCount} onCancel={goHome} />
+            )}
+            {view.kind === "error" && (
+              <ErrorView message={view.message} preview={view.preview} onCamera={pickCamera} onGallery={pickGallery} onBack={goHome} />
+            )}
           </div>
         </div>
-      </div>
+      )}
+    </Shell>
+  );
+}
+
+/* ---------------------------------------------------------------- home */
+
+function Home({
+  today,
+  session,
+  onCamera,
+  onGallery,
+  onResume,
+}: {
+  today: string | null;
+  session: Session | null;
+  onCamera: () => void;
+  onGallery: () => void;
+  onResume: () => void;
+}) {
+  const s = SAMPLE_SPLIT;
+  return (
+    <div className="rise">
+      <p className="cap min-h-4">{today ?? ""}</p>
+      <h1 className="mt-0.5 text-[26px] leading-8 font-medium tracking-[-0.8px]">Divido</h1>
+
+      <section aria-label="Contoh hasil" className="gls mt-5 rounded-[32px] p-5">
+        <div className="flex items-center justify-between text-[13px] leading-4 text-ink/60">
+          <span>Contoh: makan berempat</span>
+          <span className="flex h-6 items-center rounded-xl bg-lime/14 px-2.5 text-[12px] font-medium text-lime">Per item</span>
+        </div>
+        <p className="mt-2 text-[52px] leading-[60px] font-light tracking-[-2.4px] tabular">{money(s.payable)}</p>
+        <p className="mt-1 text-[14px] leading-5 text-ink/50">{SAMPLE_BILL.merchant}, pajak dan service ikut dibagi</p>
+        <ShareBar split={s} />
+        <ul className="mt-4 flex flex-col gap-2.5">
+          {s.shares.map((sh, i) => (
+            <li key={sh.person.id} className="flex items-center gap-3">
+              <Mark name={sh.person.name} index={i} size={28} />
+              <span className="flex-1 text-[14px] text-ink/80">{sh.person.name}</span>
+              <span className="font-mono text-[14px] tabular">{amount(sh.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <button
+        type="button"
+        onClick={onCamera}
+        className="lime mt-4 flex h-24 w-full items-center gap-3 rounded-[28px] px-5 text-left transition-transform duration-150 active:scale-[0.98]"
+      >
+        <span className="grid size-11 flex-none place-items-center rounded-full bg-screen text-lime">
+          <Camera aria-hidden className="size-5" strokeWidth={1.75} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[12px] leading-4 text-[var(--on-lime-60)]">Pakai kamera HP</span>
+          <span className="mt-0.5 block text-[20px] leading-6 font-medium">Foto struk</span>
+        </span>
+        <span className="grid size-10 flex-none place-items-center rounded-full bg-[var(--on-lime-08)]">
+          <ArrowUpRight aria-hidden className="size-[18px]" strokeWidth={1.75} />
+        </span>
+      </button>
+
+      <PlateButton
+        onClick={onGallery}
+        icon={<ImageUp aria-hidden className="size-[18px]" strokeWidth={1.75} />}
+        title="Pilih dari galeri"
+        meta="Foto atau screenshot struk"
+      />
+
+      {session && (
+        <PlateButton
+          onClick={onResume}
+          icon={<ReceiptText aria-hidden className="size-[18px]" strokeWidth={1.75} />}
+          title={session.bill.merchant || "Struk terakhir"}
+          meta="Lanjutkan pembagian terakhir"
+          right={<span className="font-mono text-[15px] tabular">{amount(billTotals(session.bill).payable, session.bill.currency)}</span>}
+        />
+      )}
+
+      <p className="mt-5 px-1 text-[13px] leading-5 text-ink/40">
+        Struk dibaca AI lalu dicek ke totalnya. Tetap lihat sekilas sebelum transfer. Di laptop, foto bisa ditarik ke sini
+        atau ditempel dengan Ctrl+V.
+      </p>
     </div>
   );
 }
+
+function PlateButton({
+  onClick,
+  icon,
+  title,
+  meta,
+  right,
+}: {
+  onClick: () => void;
+  icon: React.ReactNode;
+  title: string;
+  meta: string;
+  right?: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="gls mt-2 flex h-20 w-full items-center gap-3 rounded-[28px] px-5 text-left transition-transform duration-150 active:scale-[0.98]"
+    >
+      <span className="grid size-11 flex-none place-items-center rounded-full bg-ink/10">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[16px] leading-5 font-medium">{title}</span>
+        <span className="mt-0.5 block truncate text-[12px] leading-4 text-ink/50">{meta}</span>
+      </span>
+      {right}
+    </button>
+  );
+}
+
+function ShareBar({ split }: { split: SplitResult }) {
+  const tones = ["bg-lime", "bg-ink", "bg-ink/25"];
+  return (
+    <div aria-hidden className="mt-5 flex gap-1">
+      {split.shares.map((s, i) => (
+        <i
+          key={s.person.id}
+          className={cx("h-1.5 rounded-full transition-[flex-grow] duration-500", tones[i % 3])}
+          style={{ flexGrow: Math.max(s.amount, 1), flexBasis: 0 }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- reading */
 
 function Reading({
   preview,
   startedAt,
-  people,
-  onPeople,
+  count,
+  onCount,
   onCancel,
 }: {
   preview: string;
   startedAt: number;
-  people: number;
-  onPeople: (n: number) => void;
+  count: number;
+  onCount: (n: number) => void;
   onCancel: () => void;
 }) {
   const [seconds, setSeconds] = useState(0);
@@ -332,142 +366,622 @@ function Reading({
   }, [startedAt]);
 
   return (
-    <section className="grid flex-1 items-center gap-10 pt-4 lg:grid-cols-[380px_1fr] lg:gap-20">
-      <div className="relative mx-auto w-full max-w-[380px] overflow-hidden rounded-xl bg-tray-900">
-        {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
-        <img
-          src={preview}
-          alt="Foto struk yang sedang dibaca"
-          className="max-h-[38svh] w-full object-contain opacity-90 lg:max-h-[70svh]"
-        />
-        <div aria-hidden className="print-head pointer-events-none absolute inset-0">
-          <div className="h-10 border-b-2 border-paper/80 bg-gradient-to-b from-transparent to-paper/15" />
-        </div>
-      </div>
+    <div className="rise" role="status" aria-live="polite">
+      <p className="cap tabular">Membaca struk, {seconds} dtk</p>
+      <h1 className="mt-0.5 text-[26px] leading-8 font-medium tracking-[-0.8px]">Sebentar, sedang dihitung</h1>
 
-      <div className="rise max-w-[30rem]" role="status" aria-live="polite">
-        <h1 className="text-[32px] leading-[1.1] font-semibold tracking-[-0.02em] sm:text-[40px]">
-          Membaca struk
-        </h1>
-        <p className="mt-3 text-[16px] leading-6 text-chalk-2">
-          Biasanya 10 sampai 30 detik. Kalau angkanya tidak cocok, struk dibaca sekali lagi.
-          <span className="ml-2 text-chalk-3 tabular">{seconds} dtk</span>
-        </p>
-
-        <div className="mt-10">
-          <p className="text-[16px] leading-6 font-medium">Sambil menunggu, berapa orang yang ikut makan?</p>
-          <div className="mt-4">
-            <PeopleStepper people={people} onChange={onPeople} />
+      <div className="gls mt-5 rounded-[32px] p-2">
+        <div className="relative overflow-hidden rounded-[24px] bg-black/40">
+          {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
+          <img src={preview} alt="Foto struk yang sedang dibaca" className="mx-auto max-h-[40dvh] w-full object-contain sm:max-h-[330px]" />
+          <div aria-hidden className="scan-line pointer-events-none absolute inset-0">
+            <div className="h-[3px] bg-lime shadow-[0_0_18px_4px_rgba(227,243,90,.45)]" />
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={onCancel}
-          className="mt-10 flex h-10 items-center gap-2 rounded-full px-3 text-[14px] text-chalk-2 transition-colors duration-150 hover:bg-tray-600 hover:text-chalk"
-        >
-          <X aria-hidden className="size-4" strokeWidth={1.75} />
-          Batal
-        </button>
       </div>
-    </section>
+      <p className="mt-3 px-1 text-[13px] leading-5 text-ink/50">
+        Biasanya 10 sampai 30 detik. Kalau totalnya tidak cocok, struk dibaca sekali lagi.
+      </p>
+
+      <div className="gls mt-4 rounded-[28px] p-5">
+        <p className="text-[16px] leading-5 font-medium">Berapa orang yang ikut makan?</p>
+        <p className="mt-1 text-[12px] leading-4 text-ink/50">Nama bisa diisi setelah struk terbaca</p>
+        <div className="mt-4 flex items-center justify-between" role="group" aria-label="Jumlah orang">
+          <button
+            type="button"
+            className="cb bg-ink/10 hover:bg-ink/15 disabled:opacity-40"
+            onClick={() => onCount(Math.max(1, count - 1))}
+            disabled={count <= 1}
+            aria-label="Kurangi satu orang"
+          >
+            <Minus aria-hidden className="size-[18px]" strokeWidth={1.75} />
+          </button>
+          <output aria-live="polite" className="flex items-baseline gap-2">
+            <Rolling text={String(count)} className="text-[44px] leading-[48px] font-light tracking-[-2px] tabular" />
+            <span className="text-[15px] text-ink/50">orang</span>
+          </output>
+          <button
+            type="button"
+            className="cb bg-ink !text-screen hover:bg-white disabled:opacity-40"
+            onClick={() => onCount(Math.min(MAX_PEOPLE, count + 1))}
+            disabled={count >= MAX_PEOPLE}
+            aria-label="Tambah satu orang"
+          >
+            <Plus aria-hidden className="size-[18px]" strokeWidth={1.75} />
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onCancel}
+        className="mx-auto mt-4 flex h-11 items-center rounded-[22px] px-5 text-[15px] text-ink/60 transition-colors duration-150 hover:text-ink"
+      >
+        Batal
+      </button>
+    </div>
   );
 }
+
+/* ---------------------------------------------------------------- error */
 
 function ErrorView({
   message,
   preview,
   onCamera,
   onGallery,
+  onBack,
 }: {
   message: string;
   preview?: string;
   onCamera: () => void;
   onGallery: () => void;
+  onBack: () => void;
 }) {
   return (
-    <section className="grid flex-1 items-center gap-10 pt-4 lg:grid-cols-[1fr_320px] lg:gap-20">
-      <div className="rise max-w-[32rem]" role="alert">
-        <h1 className="text-[32px] leading-[1.1] font-semibold tracking-[-0.02em] sm:text-[40px]">
-          Struknya belum terbaca
-        </h1>
-        <p className="mt-3 text-[17px] leading-7 text-chalk-2">{message}</p>
-        <p className="mt-3 text-[15px] leading-6 text-chalk-3">
-          Paling mudah terbaca: struk diratakan di meja, difoto dari atas, cukup terang, seluruh kertas masuk
-          ke foto.
-        </p>
-        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          <PrimaryButton onClick={onCamera}>
-            <RotateCcw aria-hidden className="size-5" strokeWidth={1.75} />
-            Foto ulang
-          </PrimaryButton>
-          <SecondaryButton onClick={onGallery}>
-            <ImageUp aria-hidden className="size-5" strokeWidth={1.5} />
-            Pilih dari galeri
-          </SecondaryButton>
-        </div>
+    <div className="rise">
+      <button type="button" onClick={onBack} aria-label="Kembali" className="cb gls">
+        <ChevronLeft aria-hidden className="size-5" strokeWidth={1.75} />
+      </button>
+      <h1 className="mt-4 text-[26px] leading-8 font-medium tracking-[-0.8px]">Struknya belum terbaca</h1>
+      <div className="gls mt-5 flex gap-3 rounded-[28px] p-5" role="alert">
+        <AlertTriangle aria-hidden className="mt-0.5 size-[18px] flex-none text-warn" strokeWidth={1.75} />
+        <p className="text-[15px] leading-[22px]">{message}</p>
       </div>
       {preview && (
-        <div className="mx-auto w-full max-w-[320px] overflow-hidden rounded-xl bg-tray-900">
+        <div className="gls mt-2 rounded-[28px] p-2">
           {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
-          <img src={preview} alt="Foto yang dikirim" className="max-h-[50svh] w-full object-contain opacity-80" />
+          <img src={preview} alt="Foto yang dikirim" className="mx-auto max-h-[180px] rounded-[20px] object-contain opacity-80" />
         </div>
       )}
-    </section>
+      <p className="mt-3 px-1 text-[13px] leading-5 text-ink/50">
+        Paling mudah terbaca: struk diratakan di meja, difoto dari atas, cukup terang, dan seluruh kertas masuk ke foto.
+      </p>
+      <button
+        type="button"
+        onClick={onCamera}
+        className="lime mt-4 flex h-20 w-full items-center gap-3 rounded-[28px] px-5 text-left transition-transform duration-150 active:scale-[0.98]"
+      >
+        <span className="grid size-11 flex-none place-items-center rounded-full bg-screen text-lime">
+          <RotateCcw aria-hidden className="size-5" strokeWidth={1.75} />
+        </span>
+        <span className="flex-1 text-[18px] font-medium">Foto ulang</span>
+      </button>
+      <PlateButton
+        onClick={onGallery}
+        icon={<ImageUp aria-hidden className="size-[18px]" strokeWidth={1.75} />}
+        title="Pilih dari galeri"
+        meta="Foto atau screenshot struk"
+      />
+    </div>
   );
 }
 
+/* ---------------------------------------------------------------- result */
+
 function Result({
-  bill,
-  fresh,
-  people,
-  onPeople,
-  onBill,
+  session,
+  onSession,
+  transferInfo,
+  onTransfer,
+  onBack,
+  onNewScan,
+  scrollRef,
 }: {
-  bill: Bill;
-  fresh: boolean;
-  people: number;
-  onPeople: (n: number) => void;
-  onBill: (b: Bill) => void;
+  session: Session;
+  onSession: (s: Session) => void;
+  transferInfo: string;
+  onTransfer: (v: string) => void;
+  onBack: () => void;
+  onNewScan: () => void;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
 }) {
+  const { bill, people, mode, assignments, payerId, roundTo } = session;
+  const cur = bill.currency;
+  const [activeId, setActiveId] = useState<string>(people[0].id);
+  const [edit, setEdit] = useState<EditTarget | null>(null);
+  const [lastEdit, setLastEdit] = useState<EditTarget | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const active = people.find((p) => p.id === activeId) ?? people[0];
   const totals = billTotals(bill);
-  const split = splitEqually(totals.payable, people, bill.currency);
+  const split = useMemo(
+    () => computeSplit({ bill, people, mode, assignments, roundTo }),
+    [bill, people, mode, assignments, roundTo],
+  );
+  const payer = people.find((p) => p.id === payerId) ?? null;
+  const indexOf = (id: string) => people.findIndex((p) => p.id === id);
+
+  const patch = (next: Partial<Session>) => onSession({ ...session, ...next });
+  const patchBill = (next: Partial<Bill>) => patch({ bill: { ...bill, ...next } });
+
+  const openEdit = (t: EditTarget) => {
+    setShareOpen(false);
+    setEdit(t);
+    setLastEdit(t);
+  };
+  const closeEdit = () => setEdit(null);
+  const closeShare = useCallback(() => setShareOpen(false), []);
+
+  const toggle = (itemId: string) => {
+    const owners = assignments[itemId] ?? [];
+    const next = owners.includes(active.id) ? owners.filter((id) => id !== active.id) : [...owners, active.id];
+    patch({ assignments: { ...assignments, [itemId]: next } });
+  };
+
+  const addPerson = () => {
+    if (people.length >= MAX_PEOPLE) return;
+    const p: Person = { id: newId("p"), name: nextDefaultName(people) };
+    patch({ people: [...people, p] });
+    setActiveId(p.id);
+    openEdit({ kind: "person", id: p.id });
+  };
+  const removePerson = (id: string) => {
+    const rest = people.filter((p) => p.id !== id);
+    if (rest.length === 0) return;
+    const nextAssign = Object.fromEntries(Object.entries(assignments).map(([k, v]) => [k, v.filter((x) => x !== id)]));
+    patch({ people: rest, assignments: nextAssign, payerId: payerId === id ? rest[0].id : payerId });
+    if (activeId === id) setActiveId(rest[0].id);
+    closeEdit();
+  };
+  const tapPerson = (p: Person) => {
+    if (mode === "items" && activeId !== p.id) setActiveId(p.id);
+    else openEdit({ kind: "person", id: p.id });
+  };
+
+  const addItem = () => {
+    const item = { id: newId("i"), name: "", quantity: 1, lineTotal: 0 };
+    patchBill({ items: [...bill.items, item] });
+    openEdit({ kind: "item", id: item.id });
+  };
+  const addCharge = () => {
+    const c = { id: newId("c"), label: "", kind: "tax" as const, amount: 0 };
+    patchBill({ charges: [...bill.charges, c] });
+    openEdit({ kind: "charge", id: c.id });
+  };
+  // A row that was added and then closed without a value goes away again.
+  const dismissEdit = () => {
+    const t = edit;
+    closeEdit();
+    if (t?.kind === "item") {
+      const it = bill.items.find((i) => i.id === t.id);
+      if (it && !it.name && it.lineTotal === 0) patchBill({ items: bill.items.filter((i) => i.id !== t.id) });
+    }
+    if (t?.kind === "charge") {
+      const c = bill.charges.find((x) => x.id === t.id);
+      if (c && !c.label && c.amount === 0) patchBill({ charges: bill.charges.filter((x) => x.id !== t.id) });
+    }
+  };
+
+  const shown = edit ?? lastEdit;
+  const editTitle =
+    shown?.kind === "item"
+      ? "Ubah item"
+      : shown?.kind === "charge"
+        ? "Pajak, service atau diskon"
+        : shown?.kind === "total"
+          ? "Total struk"
+          : "Nama";
+
+  const unassignedCount = split.unassigned.length;
+  const perPerson = split.shares[0]?.amount ?? 0;
+  const equalShares = split.shares.every((s) => s.amount === perPerson);
+
   return (
-    <section className="grid items-start gap-10 pt-2 lg:grid-cols-[400px_1fr] lg:gap-20">
-      <div className="order-2 mx-auto w-full max-w-[400px] lg:order-1">
-        <PrintedReceipt bill={bill} animate={fresh} editable onChange={onBill} />
-        <p className="mt-1 px-1 text-[13px] leading-5 text-chalk-3">
-          Ada yang salah baca? Ketuk barisnya untuk membetulkan.
-        </p>
+    <>
+      <div ref={scrollRef} className="absolute inset-0 z-10 overflow-y-auto overscroll-contain">
+        <div className="px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[calc(max(20px,env(safe-area-inset-bottom))+96px)] sm:pt-16">
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={onBack} aria-label="Kembali ke awal" className="cb gls">
+              <ChevronLeft aria-hidden className="size-5" strokeWidth={1.75} />
+            </button>
+            <button type="button" onClick={onNewScan} aria-label="Foto struk baru" className="cb gls">
+              <Camera aria-hidden className="size-[18px]" strokeWidth={1.75} />
+            </button>
+          </div>
+
+          <p className="cap mt-4" suppressHydrationWarning>
+            {shortFmt.format(new Date(bill.scannedAt))}
+          </p>
+          <h1 className="mt-0.5 truncate text-[26px] leading-8 font-medium tracking-[-0.8px]">
+            {bill.merchant || "Struk tanpa nama"}
+          </h1>
+
+          {/* hero card */}
+          <section className="gls mt-4 rounded-[32px] p-5">
+            <Segment
+              label="Cara membagi"
+              value={mode}
+              onChange={(m) => patch({ mode: m })}
+              options={[
+                { value: "equal", label: "Bagi rata" },
+                { value: "items", label: "Per item" },
+              ]}
+            />
+            <div className="mt-6 flex items-center justify-between gap-3 text-[13px] leading-4 text-ink/60">
+              <span>{mode === "equal" ? (people.length === 1 ? "Dibayar sendiri" : "Per orang") : "Total tagihan"}</span>
+              <span
+                className={cx(
+                  "flex h-6 items-center rounded-xl px-2.5 text-[12px] font-medium whitespace-nowrap",
+                  mode === "items" && unassignedCount > 0 ? "bg-warn/15 text-warn" : "bg-lime/14 text-lime",
+                )}
+              >
+                {mode === "items" && unassignedCount > 0 ? `${unassignedCount} item belum dipilih` : `${people.length} orang`}
+              </span>
+            </div>
+            <Rolling
+              text={money(mode === "equal" && equalShares ? perPerson : split.payable, cur)}
+              className="mt-2 text-[52px] leading-[60px] font-light tracking-[-2.4px] tabular"
+            />
+            <p className="mt-1 text-[14px] leading-5 text-ink/50">
+              {mode === "equal"
+                ? `dari total ${money(split.payable, cur)}`
+                : "pajak, service dan diskon dibagi sesuai pesanan"}
+            </p>
+            <ShareBar split={split} />
+          </section>
+
+          {/* people */}
+          <div className="mt-6 flex items-baseline justify-between gap-3">
+            <p className="cap">Yang ikut makan</p>
+            <p className="text-right text-[12px] text-ink/40">
+              {mode === "items" ? "Ketuk lagi untuk ubah nama" : "Ketuk untuk ubah nama"}
+            </p>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {people.map((p, i) => {
+              const on = mode === "items" && p.id === active.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => tapPerson(p)}
+                  aria-pressed={mode === "items" ? on : undefined}
+                  className={cx(
+                    "flex h-11 items-center gap-2 rounded-[22px] pr-4 pl-1.5 text-[14px] transition-colors duration-150",
+                    on ? "bg-ink font-medium text-screen" : "gls text-ink/85",
+                  )}
+                >
+                  <Mark name={p.name} index={i} size={32} inverted={on} />
+                  {p.name}
+                </button>
+              );
+            })}
+            {people.length < MAX_PEOPLE && (
+              <button
+                type="button"
+                onClick={addPerson}
+                className="gls flex h-11 items-center gap-1.5 rounded-[22px] px-4 text-[14px] text-ink/70 transition-colors duration-150 hover:text-ink"
+              >
+                <Plus aria-hidden className="size-4" strokeWidth={1.75} />
+                Tambah
+              </button>
+            )}
+          </div>
+
+          {/* items */}
+          <div className="mt-6 flex items-baseline justify-between gap-3">
+            <p className="cap truncate">{mode === "items" ? `Yang dimakan ${active.name}` : "Rincian struk"}</p>
+            {mode === "items" && <p className="flex-none text-[12px] text-ink/40">Makan bareng? Pilih tiap orang</p>}
+          </div>
+          <div className="gls mt-2 rounded-[28px] p-2">
+            <ul>
+              {bill.items.map((item) => {
+                const owners = (assignments[item.id] ?? []).filter((id) => indexOf(id) >= 0);
+                const mine = owners.includes(active.id);
+                const unit =
+                  item.quantity !== 1 ? `${fmtQty(item.quantity)} x ${amount(item.lineTotal / item.quantity, cur)}` : null;
+                if (mode === "equal") {
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => openEdit({ kind: "item", id: item.id })}
+                        aria-label={`Ubah ${item.name}, ${amount(item.lineTotal, cur)}`}
+                        className="flex min-h-16 w-full items-center gap-3 rounded-[20px] px-3 py-2 text-left transition-colors duration-150 hover:bg-white/5"
+                      >
+                        <span className="mk mk-2 size-10 font-mono text-[13px]">{fmtQty(item.quantity)}x</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[15px] leading-5">{item.name || "Item"}</span>
+                          {unit && <span className="mt-0.5 block font-mono text-[12px] leading-4 text-ink/40">{unit}</span>}
+                        </span>
+                        <span className="font-mono text-[15px] tabular">{amount(item.lineTotal, cur)}</span>
+                      </button>
+                    </li>
+                  );
+                }
+                return (
+                  <li key={item.id} className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => toggle(item.id)}
+                      aria-pressed={mine}
+                      className={cx(
+                        "flex min-h-16 min-w-0 flex-1 items-center gap-3 rounded-[20px] px-3 py-2 text-left transition-colors duration-150",
+                        mine ? "bg-white/8" : "hover:bg-white/5",
+                      )}
+                    >
+                      <span className="flex w-10 flex-none justify-center">
+                        {owners.length ? (
+                          <span className="flex -space-x-1">
+                            {owners.slice(0, 3).map((id) => (
+                              <span key={id} className="rounded-full ring-2 ring-[#1b1f1c]">
+                                <Mark name={people[indexOf(id)].name} index={indexOf(id)} size={owners.length > 1 ? 24 : 36} />
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          <span className="mk size-9 font-mono text-[12px] text-ink/50 shadow-[inset_0_0_0_1px_rgba(243,242,233,.2)]">
+                            {fmtQty(item.quantity)}x
+                          </span>
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[15px] leading-5">{item.name || "Item"}</span>
+                        <span className="mt-0.5 block truncate text-[12px] leading-4 text-ink/40">
+                          {owners.length
+                            ? owners.map((id) => people[indexOf(id)].name).join(", ") +
+                              (owners.length > 1 ? `, bagi ${owners.length}` : "")
+                            : "Belum dipilih, dibagi ke semua"}
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <span className="font-mono text-[15px] tabular">{amount(item.lineTotal, cur)}</span>
+                        <span
+                          className={cx(
+                            "grid size-5 place-items-center rounded-full transition-colors duration-150",
+                            mine ? "bg-lime text-screen" : "shadow-[inset_0_0_0_1.5px_rgba(243,242,233,.25)]",
+                          )}
+                        >
+                          {mine && <Check aria-hidden className="size-3" strokeWidth={3} />}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEdit({ kind: "item", id: item.id })}
+                      aria-label={`Ubah ${item.name}`}
+                      className="grid size-10 flex-none place-items-center rounded-full text-ink/45 transition-colors duration-150 hover:bg-white/5 hover:text-ink"
+                    >
+                      <Pencil aria-hidden className="size-4" strokeWidth={1.75} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <button
+              type="button"
+              onClick={addItem}
+              className="flex h-12 w-full items-center gap-2 rounded-[20px] px-3 text-[14px] text-ink/55 transition-colors duration-150 hover:bg-white/5 hover:text-ink"
+            >
+              <Plus aria-hidden className="size-4" strokeWidth={1.75} />
+              Tambah item yang terlewat
+            </button>
+          </div>
+
+          {/* charges and total */}
+          <div className="gls mt-2 rounded-[28px] p-2">
+            <div className="flex h-11 items-center justify-between px-3 text-[14px] text-ink/60">
+              <span>Subtotal</span>
+              <span className="font-mono tabular">{amount(totals.itemsSum, cur)}</span>
+            </div>
+            {bill.charges.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => openEdit({ kind: "charge", id: c.id })}
+                className="flex h-11 w-full items-center justify-between rounded-2xl px-3 text-[14px] text-ink/60 transition-colors duration-150 hover:bg-white/5"
+              >
+                <span>{c.label}</span>
+                <span className="font-mono tabular">{amount(c.amount, cur)}</span>
+              </button>
+            ))}
+            {bill.pricesIncludeTax && <p className="px-3 py-2 text-[12px] text-ink/40">Harga di struk sudah termasuk pajak</p>}
+            <button
+              type="button"
+              onClick={addCharge}
+              className="flex h-11 w-full items-center gap-2 rounded-2xl px-3 text-[14px] text-ink/45 transition-colors duration-150 hover:bg-white/5 hover:text-ink"
+            >
+              <Plus aria-hidden className="size-4" strokeWidth={1.75} />
+              Pajak, service atau diskon
+            </button>
+            <div className="mx-3 my-1 h-px bg-ink/10" />
+            <button
+              type="button"
+              onClick={() => openEdit({ kind: "total" })}
+              className="flex h-14 w-full items-center justify-between rounded-[20px] px-3 transition-colors duration-150 hover:bg-white/5"
+            >
+              <span className="text-[16px] font-medium">{bill.printedTotal == null ? "Total (dihitung)" : "Total"}</span>
+              <span className="font-mono text-[17px] text-lime tabular">{money(totals.payable, cur)}</span>
+            </button>
+            <div className="px-3 pt-1 pb-3 text-[12px] leading-[18px]">
+              {totals.diff === 0 ? (
+                <p className="flex items-center gap-2 text-ink/45">
+                  <Check aria-hidden className="size-3.5 flex-none" strokeWidth={2} />
+                  Semua baris cocok dengan total struk
+                </p>
+              ) : (
+                <p className="flex gap-2 text-warn">
+                  <AlertTriangle aria-hidden className="mt-0.5 size-3.5 flex-none" strokeWidth={1.75} />
+                  <span>
+                    Baris yang terbaca berjumlah {money(totals.computed, cur)}, selisih {money(Math.abs(totals.diff), cur)} dari
+                    total struk. Ketuk baris yang salah. Yang dibagi tetap total struk.
+                  </span>
+                </p>
+              )}
+              {bill.notes.map((n, i) => (
+                <p key={i} className="mt-1.5 flex gap-2 text-warn">
+                  <AlertTriangle aria-hidden className="mt-0.5 size-3.5 flex-none" strokeWidth={1.75} />
+                  <span>{n}</span>
+                </p>
+              ))}
+            </div>
+          </div>
+
+          {/* shares */}
+          <p className="cap mt-6">Tagihan per orang</p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {split.shares.map((sh, i) => {
+              const isPayer = payer?.id === sh.person.id && people.length > 1;
+              const meta =
+                mode === "equal"
+                  ? "Bagi rata"
+                  : `${sh.lines.length} item${sh.lines.some((l) => l.sharedBy > 1) ? ", ada yang dibagi" : ""}`;
+              return (
+                <li
+                  key={sh.person.id}
+                  className={cx("flex min-h-20 items-center gap-3 rounded-[28px] px-5 py-3", isPayer ? "lime" : "gls")}
+                >
+                  {isPayer ? (
+                    <span className="grid size-11 flex-none place-items-center rounded-full bg-screen text-lime">
+                      <Check aria-hidden className="size-5" strokeWidth={2} />
+                    </span>
+                  ) : (
+                    <Mark name={sh.person.name} index={i} size={44} />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[16px] leading-5 font-medium">{sh.person.name}</span>
+                    <span
+                      className={cx(
+                        "mt-0.5 block truncate text-[12px] leading-4",
+                        isPayer ? "text-[var(--on-lime-60)]" : "text-ink/50",
+                      )}
+                    >
+                      {isPayer ? "Bayar ke kasir, menerima transfer" : meta}
+                    </span>
+                  </span>
+                  <Rolling text={amount(sh.amount, cur)} className="font-mono text-[15px] tabular" />
+                </li>
+              );
+            })}
+          </ul>
+          {split.over > 0 && (
+            <p className="mt-3 px-1 text-[13px] leading-5 text-ink/45">
+              Dibulatkan ke atas per {money(split.roundTo, cur)}, terkumpul {money(split.over, cur)} lebih dari tagihan.
+            </p>
+          )}
+        </div>
       </div>
 
-      <div className="order-1 lg:sticky lg:top-8 lg:order-2 lg:max-w-[30rem]">
-        <p className="text-[16px] leading-6 text-chalk-2">
-          {split.people === 1 ? "Dibayar satu orang" : `Dibagi rata ${split.people} orang, masing-masing`}
-        </p>
-        <h1 className="mt-1 text-[44px] leading-[1.05] font-semibold tracking-[-0.025em] tabular sm:text-[56px]">
-          {money(split.share, bill.currency)}
-        </h1>
-        {totals.diff !== 0 && (
-          <p className="mt-3 flex max-w-[28rem] gap-2 text-[14px] leading-5 text-stamp-soft">
-            <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
-            Item yang terbaca selisih {money(Math.abs(totals.diff), bill.currency)} dari total struk. Dibagi
-            pakai total struk; cek rinciannya kalau mau memastikan.
-          </p>
-        )}
-        <div className="mt-6">
-          <PeopleStepper people={people} onChange={onPeople} />
-        </div>
-        <div className="mt-8">
-          <Stubs
-            total={totals.payable}
-            people={people}
-            currency={bill.currency}
-            animate={fresh}
-            delayMs={fresh ? 1500 : 0}
-          />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-screen from-55% to-transparent px-5 pt-8 pb-[max(20px,env(safe-area-inset-bottom))] sm:pb-7">
+        <div className="pointer-events-auto">
+          <BigButton onClick={() => {
+              setEdit(null);
+              setShareOpen(true);
+            }}>
+            <Send aria-hidden className="size-[18px]" strokeWidth={1.75} />
+            Kirim tagihan ke grup
+          </BigButton>
         </div>
       </div>
-    </section>
+
+      <Sheet open={edit !== null} onClose={dismissEdit} title={editTitle}>
+        {shown?.kind === "item" &&
+          (() => {
+            const item = bill.items.find((i) => i.id === shown.id);
+            return item ? (
+              <ItemForm
+                key={item.id}
+                item={item}
+                currency={cur}
+                onSave={(it) => {
+                  patchBill({ items: bill.items.map((x) => (x.id === it.id ? it : x)) });
+                  closeEdit();
+                }}
+                onRemove={() => {
+                  patchBill({ items: bill.items.filter((x) => x.id !== item.id) });
+                  closeEdit();
+                }}
+              />
+            ) : null;
+          })()}
+        {shown?.kind === "charge" &&
+          (() => {
+            const c = bill.charges.find((x) => x.id === shown.id);
+            return c ? (
+              <ChargeForm
+                key={c.id}
+                charge={c}
+                currency={cur}
+                onSave={(nc) => {
+                  patchBill({ charges: bill.charges.map((x) => (x.id === nc.id ? nc : x)) });
+                  closeEdit();
+                }}
+                onRemove={() => {
+                  patchBill({ charges: bill.charges.filter((x) => x.id !== c.id) });
+                  closeEdit();
+                }}
+              />
+            ) : null;
+          })()}
+        {shown?.kind === "total" && (
+          <TotalForm
+            key={`total-${totals.payable}`}
+            value={totals.payable}
+            currency={cur}
+            onSave={(v) => {
+              patchBill({ printedTotal: v });
+              closeEdit();
+            }}
+          />
+        )}
+        {shown?.kind === "person" &&
+          (() => {
+            const p = people.find((x) => x.id === shown.id);
+            return p ? (
+              <PersonForm
+                key={p.id}
+                person={p}
+                canRemove={people.length > 1}
+                onSave={(np) => {
+                  patch({ people: people.map((x) => (x.id === np.id ? np : x)) });
+                  closeEdit();
+                }}
+                onRemove={() => removePerson(p.id)}
+              />
+            ) : null;
+          })()}
+      </Sheet>
+
+      <Sheet open={shareOpen} onClose={closeShare} title="Kirim tagihan" tone="lime">
+        <ShareForm
+          total={split.payable}
+          currency={cur}
+          subtitle={`${people.length} orang${bill.merchant ? `, ${bill.merchant}` : ""}`}
+          people={people}
+          payerId={payerId}
+          roundTo={roundTo}
+          transferInfo={transferInfo}
+          onPayer={(id) => patch({ payerId: id })}
+          onRound={(r) => patch({ roundTo: r })}
+          onTransfer={onTransfer}
+          getText={() => shareText({ bill, split, payer, transferInfo })}
+        />
+      </Sheet>
+    </>
   );
+}
+
+function fmtQty(q: number) {
+  return Number.isInteger(q) ? String(q) : q.toFixed(2).replace(".", ",");
 }

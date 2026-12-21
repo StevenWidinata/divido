@@ -1,4 +1,6 @@
 import type { Bill } from "./bill";
+import type { Person } from "./people";
+import { computeSplit } from "./split";
 
 /** The example receipt shown on the start screen. Its numbers add up. */
 export const SAMPLE_BILL: Bill = {
@@ -21,3 +23,24 @@ export const SAMPLE_BILL: Bill = {
   notes: [],
   scannedAt: "2026-12-21T19:42:00+07:00",
 };
+
+export const SAMPLE_PEOPLE: Person[] = [
+  { id: "raka", name: "Raka" },
+  { id: "dini", name: "Dini" },
+  { id: "sasa", name: "Sasa" },
+  { id: "bima", name: "Bima" },
+];
+
+export const SAMPLE_SPLIT = computeSplit({
+  bill: SAMPLE_BILL,
+  people: SAMPLE_PEOPLE,
+  mode: "items",
+  assignments: {
+    s1: ["raka", "dini"],
+    s2: ["sasa"],
+    s3: ["bima"],
+    s4: ["raka", "dini", "sasa"],
+    s5: ["bima"],
+  },
+  roundTo: 100,
+});
