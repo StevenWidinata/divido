@@ -42,3 +42,6 @@ next-env.d.ts
 
 # keep the template for env vars
 !.env.example
+
+.vercel
+.env*

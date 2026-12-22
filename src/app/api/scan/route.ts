@@ -145,7 +145,7 @@ export async function POST(request: Request) {
   // Not set up yet: say so before counting anything against the limits.
   if (!process.env.ANTHROPIC_API_KEY) {
     return Response.json(
-      { error: "Scan belum diaktifkan di server ini.." },
+      { error: "Scan belum diaktifkan di server ini." },
       { status: 503 },
     );
   }
