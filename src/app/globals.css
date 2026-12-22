@@ -1,13 +1,14 @@
 @import "tailwindcss";
 
 /*
-  Divido, after uberdesigner's margin-finance: dark glass on a near-black green
-  stage, warm white ink, and lime as the one accent.
+  Divido: flat near-black green surfaces, warm white ink the colour of receipt
+  paper, and lime as the one accent.
 */
 @theme {
   --color-page: #040504;
   --color-screen: #0a0c0b;
-  --color-frame: #141614;
+  --color-surface: #141715;
+  --color-raised: #1a1e1b;
   --color-ink: #f3f2e9;
   --color-lime: #e3f35a;
   --color-warn: #f2a65a;
@@ -19,9 +20,6 @@
 }
 
 :root {
-  --stage-ground: radial-gradient(1100px 680px at 50% 48%, #121513 0%, #090b0a 58%, #050605 100%);
-  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.035));
-  --glass-rims: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   --well: rgba(0, 0, 0, 0.28);
   --on-lime-60: rgba(10, 12, 11, 0.6);
   --on-lime-08: rgba(10, 12, 11, 0.08);
@@ -42,37 +40,48 @@ body {
   background: var(--color-lime);
   color: var(--color-screen);
 }
-:focus-visible {
-  outline: 2px solid var(--color-lime);
-  outline-offset: 2px;
-}
-.lime :focus-visible,
-.lime:focus-visible {
-  outline-color: var(--color-screen);
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-lime);
+    outline-offset: 2px;
+  }
+  .lime :focus-visible {
+    outline-color: var(--color-screen);
+  }
 }
 
 @layer components {
-  /* frosted glass panel */
+  /* panel: one step up from the ground, with a hairline */
   .gls {
-    background: var(--glass);
-    box-shadow: var(--glass-rims);
-    backdrop-filter: blur(26px) saturate(150%);
-    -webkit-backdrop-filter: blur(26px) saturate(150%);
+    background-color: var(--color-surface);
+    box-shadow: inset 0 0 0 1px rgb(243 242 233 / 0.08);
+  }
+  button.gls:hover {
+    background-color: var(--color-raised);
+  }
+  /* the sample receipt: paper with a torn bottom edge */
+  .paper {
+    background: var(--color-ink);
+    color: var(--color-screen);
+    border-radius: 4px 4px 0 0;
+    padding-bottom: 12px;
+    mask:
+      linear-gradient(#000 0 0) top / 100% calc(100% - 6px) no-repeat,
+      conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) bottom / 12px 6px repeat-x;
   }
   .lime {
     background: var(--color-lime);
     color: var(--color-screen);
   }
-  /* small uppercase caption above a group */
+  /* label above a group */
   .cap {
-    font-size: 12px;
-    line-height: 16px;
-    letter-spacing: 1.2px;
-    text-transform: uppercase;
-    color: rgb(243 242 233 / 0.45);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    color: rgb(243 242 233 / 0.65);
   }
   .lime .cap {
-    color: rgb(10 12 11 / 0.5);
+    color: rgb(10 12 11 / 0.65);
   }
   /* round 44px icon button */
   .cb {
@@ -116,7 +125,7 @@ body {
   .field {
     height: 48px;
     width: 100%;
-    border-radius: 16px;
+    border-radius: 12px;
     padding: 0 16px;
     font-size: 16px;
     color: var(--color-ink);

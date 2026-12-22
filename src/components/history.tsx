@@ -97,10 +97,10 @@ function fromPage(page: HistoryPage): HistoryState {
 export function OwedCard({ owed, openBills }: { owed: Owed[]; openBills: number }) {
   if (owed.length === 0) {
     return (
-      <section aria-label="Belum transfer" className="gls mt-5 rounded-[32px] p-5">
+      <section aria-label="Belum transfer" className="gls mt-5 rounded-[20px] p-5 md:mt-0 md:p-6">
         <p className="text-[13px] leading-4 text-ink/60">Belum transfer</p>
         <p className="mt-2 text-[28px] leading-9 font-light tracking-[-0.8px]">Semua sudah lunas</p>
-        <p className="mt-1 text-[14px] leading-5 text-ink/50">Semua tagihan di riwayat sudah ditransfer</p>
+        <p className="mt-1 text-[14px] leading-5 text-ink/60">Semua tagihan di riwayat sudah ditransfer</p>
       </section>
     );
   }
@@ -113,7 +113,7 @@ export function OwedCard({ owed, openBills }: { owed: Owed[]; openBills: number 
   const tones = ["bg-lime", "bg-ink", "bg-ink/25"];
 
   return (
-    <section aria-label="Belum transfer" className="gls mt-5 rounded-[32px] p-5">
+    <section aria-label="Belum transfer" className="gls mt-5 rounded-[20px] p-5 md:mt-0 md:p-6">
       <div className="flex items-center justify-between text-[13px] leading-4 text-ink/60">
         <span>Belum transfer</span>
         <span className="flex h-6 items-center rounded-xl bg-lime/14 px-2.5 text-[12px] font-medium text-lime">
@@ -121,9 +121,7 @@ export function OwedCard({ owed, openBills }: { owed: Owed[]; openBills: number 
         </span>
       </div>
       <p className="mt-2 text-[52px] leading-[60px] font-light tracking-[-2.4px] tabular">{money(total, main)}</p>
-      <p className="mt-1 text-[14px] leading-5 text-ink/50">
-        masih harus ditransfer ke yang bayar
-      </p>
+      <p className="mt-1 text-[14px] leading-5 text-ink/60">masih harus ditransfer ke yang bayar</p>
       <div aria-hidden className="mt-5 flex gap-1">
         {inMain.map((o, i) => (
           <i
@@ -142,16 +140,18 @@ export function OwedCard({ owed, openBills }: { owed: Owed[]; openBills: number 
                 {o.name}
               </span>
             </span>
-            <span className="flex-none text-[12px] text-ink/40 tabular">
-              {o.bills} tagihan
-            </span>
+            <span className="flex-none text-[12px] text-ink/55 tabular">{o.bills} tagihan</span>
             <span className="w-[92px] flex-none text-right font-mono text-[14px] tabular">{amount(o.amount, o.currency)}</span>
           </li>
         ))}
       </ul>
       {rest.length > 0 && (
-        <p className="mt-3 text-[13px] leading-5 text-ink/45">
-          Dan {rest.length} orang lagi, {money(rest.filter((o) => o.currency === main).reduce((a, o) => a + o.amount, 0), main)}
+        <p className="mt-3 text-[13px] leading-5 text-ink/55">
+          Dan {rest.length} orang lagi,{" "}
+          {money(
+            rest.filter((o) => o.currency === main).reduce((a, o) => a + o.amount, 0),
+            main,
+          )}
         </p>
       )}
     </section>
@@ -160,7 +160,11 @@ export function OwedCard({ owed, openBills }: { owed: Owed[]; openBills: number 
 
 export function OwedCardPlaceholder({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
   return (
-    <section aria-label="Belum transfer" aria-busy={!failed} className="gls mt-5 flex h-[236px] flex-col rounded-[32px] p-5">
+    <section
+      aria-label="Belum transfer"
+      aria-busy={!failed}
+      className="gls mt-5 md:mt-0 flex h-[236px] flex-col rounded-[20px] p-5"
+    >
       <p className="text-[13px] leading-4 text-ink/60">Belum transfer</p>
       {failed ? (
         <div className="mt-auto" role="alert">
@@ -215,18 +219,26 @@ export function HistoryRow({
   }, [confirming]);
 
   return (
-    <li className="gls flex min-h-20 items-center gap-1 rounded-[28px] pr-2">
+    <li className="gls flex min-h-20 items-center gap-1 rounded-[20px] pr-2">
       <button
         type="button"
         onClick={() => onOpen(entry.id)}
-        className="flex min-h-20 min-w-0 flex-1 items-center gap-3 rounded-[28px] py-3 pl-5 text-left transition-colors duration-150 hover:bg-white/5"
+        className="flex min-h-20 min-w-0 flex-1 items-center gap-3 rounded-[20px] py-3 pl-5 text-left transition-colors duration-150 hover:bg-white/5"
       >
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 flex-1 @2xl:grid @2xl:grid-cols-[1.4fr_1fr_1.4fr] @2xl:items-center @2xl:gap-4">
           <span className="block truncate text-[16px] leading-5 font-medium">{title}</span>
-          <span className="mt-0.5 block truncate text-[12px] leading-4 text-ink/50" suppressHydrationWarning>
+          <span
+            className="mt-0.5 block truncate text-[12px] leading-4 text-ink/60 @2xl:mt-0 @2xl:text-[14px] @2xl:leading-5"
+            suppressHydrationWarning
+          >
             {rowDate.format(new Date(entry.scannedAt))}
           </span>
-          <span className={cx("mt-1 block truncate text-[12px] leading-4", s.done ? "text-lime" : "text-ink/70")}>
+          <span
+            className={cx(
+              "mt-1 block truncate text-[12px] leading-4 @2xl:mt-0 @2xl:text-[14px] @2xl:leading-5",
+              s.done ? "text-lime" : "text-ink/70",
+            )}
+          >
             {s.text}
           </span>
         </span>
@@ -249,7 +261,7 @@ export function HistoryRow({
                 setConfirming(false);
               }
             }}
-            className="flex h-10 flex-none items-center rounded-[20px] bg-warn/15 px-3 text-[13px] font-medium text-warn transition-colors duration-150 hover:bg-warn/25 disabled:opacity-50"
+            className="flex h-10 flex-none items-center rounded-[12px] bg-warn/15 px-3 text-[13px] font-medium text-warn transition-colors duration-150 hover:bg-warn/25 disabled:opacity-50"
           >
             {deleting ? "Menghapus" : "Hapus"}
           </button>
@@ -258,7 +270,7 @@ export function HistoryRow({
             type="button"
             onClick={() => setConfirming(true)}
             aria-label={`Hapus ${title} dari riwayat`}
-            className="grid size-10 flex-none place-items-center rounded-full text-ink/45 transition-colors duration-150 hover:bg-white/5 hover:text-ink"
+            className="grid size-10 flex-none place-items-center rounded-full text-ink/55 transition-colors duration-150 hover:bg-white/5 hover:text-ink"
           >
             <Trash2 aria-hidden className="size-4" strokeWidth={1.75} />
           </button>
@@ -283,21 +295,21 @@ export function HistoryView({
   const { state, more, remove, reload } = history;
   return (
     <div className="rise">
-      <button type="button" onClick={onBack} aria-label="Kembali" className="cb gls">
+      <button type="button" onClick={onBack} aria-label="Kembali" className="cb gls md:hidden">
         <ChevronLeft aria-hidden className="size-5" strokeWidth={1.75} />
       </button>
-      <h1 className="mt-4 text-[26px] leading-8 font-medium tracking-[-0.8px]">Riwayat</h1>
-      <p className="mt-1 text-[14px] leading-5 text-ink/50">
+      <h1 className="mt-4 text-[26px] leading-8 font-medium tracking-[-0.8px] md:mt-0 md:text-[32px] md:leading-10">Riwayat</h1>
+      <p className="mt-1 text-[14px] leading-5 text-ink/60">
         Tersimpan di browser ini. Kalau data situs dihapus, riwayat ikut hilang.
       </p>
 
       {state.status === "loading" && (
-        <p className="mt-5 px-1 text-[14px] text-ink/50" role="status">
+        <p className="mt-5 px-1 text-[14px] text-ink/60" role="status">
           Memuat riwayat
         </p>
       )}
       {state.status === "error" && (
-        <div className="gls mt-5 rounded-[28px] p-5" role="alert">
+        <div className="gls mt-5 rounded-[20px] p-5" role="alert">
           <p className="text-[15px] leading-[22px]">Riwayat belum bisa dimuat. Cek koneksi lalu coba lagi.</p>
           <button
             type="button"
@@ -309,13 +321,11 @@ export function HistoryView({
         </div>
       )}
       {(state.status === "none" || (state.status === "ready" && state.entries.length === 0)) && (
-        <p className="mt-5 px-1 text-[14px] leading-5 text-ink/50">
-          Belum ada tagihan. Setiap struk yang difoto masuk ke sini.
-        </p>
+        <p className="mt-5 px-1 text-[14px] leading-5 text-ink/60">Belum ada tagihan. Setiap struk yang difoto masuk ke sini.</p>
       )}
       {state.status === "ready" && state.entries.length > 0 && (
         <>
-          <ul className="mt-5 flex flex-col gap-2">
+          <ul className="@container mt-5 flex flex-col gap-2">
             {state.entries.map((e) => (
               <HistoryRow
                 key={e.id}

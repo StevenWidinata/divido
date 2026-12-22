@@ -25,7 +25,7 @@ function Actions({ onRemove, removeLabel }: { onRemove?: () => void; removeLabel
         <button
           type="button"
           onClick={onRemove}
-          className="flex h-14 shrink-0 items-center gap-2 rounded-[28px] px-5 text-[15px] text-warn transition-colors duration-150 hover:bg-ink/5"
+          className="flex h-14 shrink-0 items-center gap-2 rounded-[14px] px-5 text-[15px] text-warn transition-colors duration-150 hover:bg-ink/5"
         >
           <Trash2 aria-hidden className="size-[18px]" strokeWidth={1.75} />
           {removeLabel ?? "Hapus"}
@@ -137,7 +137,7 @@ export function ChargeForm({
             aria-checked={kind === k}
             onClick={() => setKind(k)}
             className={cx(
-              "h-10 rounded-[20px] px-4 text-[14px] transition-colors duration-150",
+              "h-10 rounded-[12px] px-4 text-[14px] transition-colors duration-150",
               kind === k ? "bg-ink text-screen" : "text-ink/80 shadow-[inset_0_0_0_1px_rgba(243,242,233,.14)]",
             )}
           >
@@ -212,7 +212,7 @@ export function TotalForm({
         autoComplete="off"
         autoFocus
       />
-      <p className="mt-3 text-[13px] leading-5 text-ink/50">
+      <p className="mt-3 text-[13px] leading-5 text-ink/60">
         Ini jumlah yang dibagi, karena ini yang dibayar ke kasir.
       </p>
       <Actions />
@@ -422,7 +422,7 @@ export function ShareForm({
       />
 
       <p className="cap mt-5">Link untuk teman</p>
-      <div className="mt-2 flex min-h-14 items-center gap-3 rounded-[20px] px-4 shadow-[inset_0_0_0_1px_var(--on-lime-18)]">
+      <div className="mt-2 flex min-h-14 items-center gap-3 rounded-[12px] px-4 shadow-[inset_0_0_0_1px_var(--on-lime-18)]">
         <Link2 aria-hidden className="size-[18px] flex-none" strokeWidth={1.75} />
         <span className="min-w-0 flex-1 text-[14px] leading-5">
           {linkState === "ready" && link ? (
@@ -469,7 +469,7 @@ export function ShareForm({
         <button
           type="button"
           onClick={copy}
-          className="flex h-12 items-center justify-center gap-2 rounded-3xl text-[15px] font-medium text-screen transition-colors duration-150 hover:bg-screen/5"
+          className="flex h-12 items-center justify-center gap-2 rounded-[14px] text-[15px] font-medium text-screen transition-colors duration-150 hover:bg-screen/5"
         >
           {done === "copy" ? (
             <>

@@ -7,67 +7,28 @@ import { initial } from "@/lib/people";
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 /**
- * On a phone the app fills the screen. On a larger screen it stands in a phone
- * frame on a dark stage, scaled to fit the window.
+ * The app fills the window at every size. From 768px up it gets a top bar and
+ * its views lay out in two columns; below that they stack.
  */
-export function Shell({ children }: { children: React.ReactNode }) {
-  const grainRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const fit = () => {
-      const s = Math.min(1, (window.innerHeight - 48) / 844, (window.innerWidth - 32) / 390);
-      document.documentElement.style.setProperty("--phone-scale", String(Math.max(0.5, s)));
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, []);
-
-  // Film grain: a small canvas of seeded grey noise, stretched over the stage.
-  useEffect(() => {
-    const c = grainRef.current;
-    const ctx = c?.getContext("2d");
-    if (!c || !ctx) return;
-    const img = ctx.createImageData(c.width, c.height);
-    let seed = 7;
-    for (let i = 0; i < img.data.length; i += 4) {
-      seed = (seed * 16807) % 2147483647;
-      const v = seed % 255;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  }, []);
-
+export function Shell({ brand, nav, children }: { brand: React.ReactNode; nav?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 overflow-clip bg-screen sm:[background:var(--stage-ground)]">
-      <canvas
-        ref={grainRef}
-        width={480}
-        height={270}
-        aria-hidden
-        className="pointer-events-none absolute inset-0 hidden h-full w-full opacity-[0.035] mix-blend-overlay sm:block"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 hidden sm:block"
-        style={{
-          background:
-            "linear-gradient(90deg, rgba(5,6,5,.85) 0%, rgba(5,6,5,0) 26%, rgba(5,6,5,0) 74%, rgba(5,6,5,.85) 100%), linear-gradient(180deg, rgba(5,6,5,0) 70%, rgba(5,6,5,.6) 100%)",
-        }}
-      />
-      <div className="absolute inset-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-[844px] sm:w-[390px] sm:[transform:translate(-50%,-50%)_scale(var(--phone-scale,1))] sm:rounded-[60px] sm:bg-frame sm:p-[10px] sm:shadow-[inset_0_0_0_1px_rgba(255,255,255,.08),inset_0_1px_0_rgba(255,255,255,.14),0_40px_80px_rgba(0,0,0,.5)]">
-        <div className="relative isolate h-full w-full overflow-clip bg-screen sm:rounded-[50px]">
-          <div aria-hidden className="pointer-events-none absolute -top-10 -right-32 z-0 h-[260px] w-[300px] rounded-full blur-[18px] [background:radial-gradient(closest-side,rgba(227,243,90,.45),rgba(227,243,90,.1)_55%,rgba(227,243,90,0))]" />
-          <div aria-hidden className="pointer-events-none absolute top-[520px] -left-36 z-0 h-[260px] w-[300px] rounded-full blur-[20px] [background:radial-gradient(closest-side,rgba(243,242,233,.18),rgba(243,242,233,0))]" />
-          <div aria-hidden className="absolute top-3 left-1/2 z-[60] hidden h-8 w-28 -translate-x-1/2 rounded-2xl bg-black sm:block" />
-          <div aria-hidden className="absolute bottom-2 left-1/2 z-[60] hidden h-1 w-32 -translate-x-1/2 rounded-full bg-ink/50 sm:block" />
-          {children}
+    <div className="fixed inset-0 flex flex-col bg-screen">
+      <header className="hidden h-16 flex-none border-b border-ink/8 md:block">
+        <div className="mx-auto flex h-full max-w-[1200px] items-center justify-between px-8">
+          {brand}
+          {nav && <nav className="flex items-center gap-2">{nav}</nav>}
         </div>
-      </div>
+      </header>
+      <div className="relative isolate min-h-0 flex-1">{children}</div>
     </div>
   );
 }
+
+/** Width and padding shared by every view. */
+export const PAGE =
+  "mx-auto w-full max-w-[560px] px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))] md:max-w-[1200px] md:px-8 md:pt-10 md:pb-16";
+
+export const BRAND = "-mx-2 rounded-lg px-2 py-1 text-[20px] leading-7 font-medium tracking-[-0.4px]";
 
 /** A number whose characters roll up and out, and the new ones roll in. */
 export function Rolling({ text, className }: { text: string; className?: string }) {
@@ -112,16 +73,19 @@ export function Segment<T extends string>({
   onChange: (v: T) => void;
   label: string;
 }) {
-  const index = Math.max(0, options.findIndex((o) => o.value === value));
+  const index = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className="relative flex h-10 rounded-[20px] p-1 shadow-[inset_0_0_0_1px_rgba(255,255,255,.05)] [background:var(--well)]"
+      className="relative flex h-11 rounded-[12px] p-1 shadow-[inset_0_0_0_1px_rgba(255,255,255,.05)] [background:var(--well)]"
     >
       <div
         aria-hidden
-        className="seg-pill absolute top-1 bottom-1 left-1 rounded-2xl bg-ink transition-transform duration-300 ease-[cubic-bezier(.22,1,.36,1)]"
+        className="seg-pill absolute top-1 bottom-1 left-1 rounded-lg bg-ink transition-transform duration-300 ease-[cubic-bezier(.22,1,.36,1)]"
         style={{
           width: `calc((100% - 8px) / ${options.length})`,
           transform: `translateX(${index * 100}%)`,
@@ -135,7 +99,7 @@ export function Segment<T extends string>({
           aria-checked={o.value === value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "relative z-[1] flex-1 rounded-2xl text-[14px] transition-colors duration-200",
+            "relative z-[1] flex-1 rounded-lg text-[14px] transition-colors duration-200",
             o.value === value ? "font-medium text-screen" : "text-ink/55 hover:text-ink/80",
           )}
         >
@@ -169,7 +133,7 @@ export function Mark({
   );
 }
 
-/** A sheet that rises from the bottom of the screen over a dimmed backdrop. */
+/** On a phone, a sheet that rises from the bottom; on a larger screen, a centred dialog. */
 export function Sheet({
   open,
   onClose,
@@ -203,14 +167,11 @@ export function Sheet({
   }, [open, onClose]);
 
   return (
-    <div className={cx("absolute inset-0 z-50", !open && "pointer-events-none")} inert={!open}>
+    <div className={cx("fixed inset-0 z-50 md:grid md:place-items-center md:p-6", !open && "pointer-events-none")} inert={!open}>
       <div
         aria-hidden
         onClick={onClose}
-        className={cx(
-          "absolute inset-0 bg-black/55 transition-opacity duration-300",
-          open ? "opacity-100" : "opacity-0",
-        )}
+        className={cx("absolute inset-0 bg-black/55 transition-opacity duration-300", open ? "opacity-100" : "opacity-0")}
       />
       <div
         ref={panelRef}
@@ -218,18 +179,16 @@ export function Sheet({
         aria-modal="true"
         aria-label={title}
         className={cx(
-          "sheet-panel absolute inset-x-2 bottom-2 max-h-[calc(100%_-_72px)] overflow-y-auto rounded-[40px] px-5 pt-3 pb-5 transition-transform duration-[380ms] ease-[cubic-bezier(.22,1,.36,1)]",
-          tone === "lime"
-            ? "lime"
-            : "bg-[#171b18] shadow-[inset_0_1px_0_rgba(255,255,255,.12),inset_0_0_0_1px_rgba(255,255,255,.07)]",
-          open ? "translate-y-0" : "translate-y-[calc(100%_+_16px)]",
+          "sheet-panel absolute inset-x-2 bottom-2 mx-auto max-h-[calc(100%_-_72px)] max-w-[560px] overflow-y-auto overscroll-contain rounded-[24px] px-5 pt-3 pb-5 transition-[transform,opacity] duration-300 md:relative md:inset-auto md:mx-0 md:max-h-full md:w-full md:max-w-[480px] md:rounded-[20px] md:p-6 ease-[cubic-bezier(.22,1,.36,1)]",
+          tone === "lime" ? "lime" : "bg-raised shadow-[inset_0_0_0_1px_rgba(243,242,233,.1)]",
+          open ? "translate-y-0" : "translate-y-[calc(100%_+_16px)] md:translate-y-2 md:opacity-0",
         )}
       >
         <div
           aria-hidden
-          className={cx("mx-auto h-1 w-9 rounded-full", tone === "lime" ? "bg-screen/20" : "bg-ink/20")}
+          className={cx("mx-auto h-1 w-9 rounded-full md:hidden", tone === "lime" ? "bg-screen/20" : "bg-ink/20")}
         />
-        <div className="mt-4 flex items-center justify-between">
+        <div className="mt-4 flex items-center justify-between md:mt-0">
           <h2 className="text-[18px] leading-6 font-medium">{title}</h2>
           <button
             type="button"
@@ -270,8 +229,8 @@ export function BigButton({
       onClick={onClick}
       disabled={disabled}
       className={cx(
-        "flex h-14 w-full items-center justify-center gap-2 rounded-[28px] text-[16px] font-medium transition-[transform,opacity] duration-150 active:scale-[0.98] disabled:opacity-40",
-        tone === "ink" ? "bg-ink text-screen" : "bg-screen text-lime",
+        "flex h-14 w-full items-center justify-center gap-2 rounded-[14px] text-[16px] font-medium transition-[transform,opacity,background-color] duration-150 active:scale-[0.98] disabled:opacity-40",
+        tone === "ink" ? "bg-ink text-screen enabled:hover:bg-white" : "bg-screen text-lime",
       )}
     >
       {children}
