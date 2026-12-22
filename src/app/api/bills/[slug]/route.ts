@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 import { getBill, updateBill } from "@/lib/server/bills";
+import { clientKey, limitWrites, rejectBots } from "@/lib/server/guard";
 import { fail, readJson, serverError } from "@/lib/server/http";
 import { SLUG_RE, SnapshotSchema } from "@/lib/shared";
 
@@ -25,6 +26,8 @@ export async function PUT(request: Request, ctx: RouteContext<"/api/bills/[slug]
   const token = request.headers.get("x-edit-token") ?? "";
   if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) return fail(403, "Tidak boleh mengubah tagihan ini.");
   try {
+    const blocked = (await rejectBots()) ?? (await limitWrites("share-edit", clientKey(request), 600));
+    if (blocked) return blocked;
     const parsed = Body.safeParse(await readJson(request));
     if (!parsed.success) return fail(400, "Data tagihan tidak valid.");
     const result = await updateBill(slug, token, parsed.data.snapshot);

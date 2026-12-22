@@ -8,6 +8,7 @@ import {
   type Receipt,
   type ReceiptCheck,
 } from "@/lib/receipt";
+import { limitScan, rejectBots } from "@/lib/server/guard";
 
 export const maxDuration = 120;
 
@@ -127,6 +128,10 @@ class ScanError extends Error {
 }
 
 export async function POST(request: Request) {
+  // JSON only: a cross-site <form> can't send this content type without a CORS preflight.
+  if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) {
+    return Response.json({ error: "Gambarnya tidak terbaca. Pilih foto JPG, PNG atau WebP." }, { status: 415 });
+  }
   let body: z.infer<typeof BodySchema>;
   try {
     body = BodySchema.parse(await request.json());
@@ -136,6 +141,16 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+
+  // Not set up yet: say so before counting anything against the limits.
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return Response.json(
+      { error: "Scan belum diaktifkan di server ini.." },
+      { status: 503 },
+    );
+  }
+  const blocked = (await rejectBots()) ?? (await limitScan(request));
+  if (blocked) return blocked;
 
   const client = new Anthropic({ timeout: 100_000, maxRetries: 1 });
 

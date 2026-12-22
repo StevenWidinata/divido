@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 import { setPaid } from "@/lib/server/bills";
+import { clientKey, limitWrites, rejectBots } from "@/lib/server/guard";
 import { fail, readJson, serverError } from "@/lib/server/http";
 import { SLUG_RE } from "@/lib/shared";
 
@@ -10,6 +11,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/bills/[slug
   const { slug } = await ctx.params;
   if (!SLUG_RE.test(slug)) return fail(404, "Tagihan tidak ditemukan.");
   try {
+    const blocked = (await rejectBots()) ?? (await limitWrites("paid", clientKey(request), 120));
+    if (blocked) return blocked;
     const parsed = Body.safeParse(await readJson(request));
     if (!parsed.success) return fail(400, "Permintaan tidak valid.");
     const result = await setPaid(slug, parsed.data.personId, parsed.data.paid);

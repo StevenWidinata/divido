@@ -1,6 +1,7 @@
 import { BILL_ID_RE, SaveBody } from "@/lib/history";
 import { requestUser } from "@/lib/server/auth";
-import { UnknownUserError, deleteBill, loadBill, saveBill } from "@/lib/server/history";
+import { HistoryFullError, UnknownUserError, deleteBill, loadBill, saveBill } from "@/lib/server/history";
+import { limitWrites, rejectBots, userKey } from "@/lib/server/guard";
 import { fail, readJson, serverError } from "@/lib/server/http";
 
 const NO_STORE = { "cache-control": "private, no-store" };
@@ -27,6 +28,8 @@ export async function PUT(request: Request, ctx: RouteContext<"/api/history/[id]
   try {
     const userId = await requestUser(request);
     if (!userId) return fail(401, "Sesi riwayat tidak berlaku.");
+    const blocked = (await rejectBots()) ?? (await limitWrites("history", userKey(userId), 600));
+    if (blocked) return blocked;
     const parsed = SaveBody.safeParse(await readJson(request));
     if (!parsed.success || parsed.data.session.id.toLowerCase() !== id.toLowerCase()) {
       return fail(400, "Data tagihan tidak valid.");
@@ -35,6 +38,7 @@ export async function PUT(request: Request, ctx: RouteContext<"/api/history/[id]
     return new Response(null, { status: 204 });
   } catch (e) {
     if (e instanceof UnknownUserError) return fail(401, "Sesi riwayat tidak berlaku.");
+    if (e instanceof HistoryFullError) return fail(409, "Riwayat sudah penuh. Hapus tagihan lama dulu.");
     return serverError(e, "PUT /api/history/[id]");
   }
 }

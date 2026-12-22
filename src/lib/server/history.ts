@@ -11,6 +11,7 @@ import type { Session } from "@/lib/session";
  */
 
 export class UnknownUserError extends Error {}
+export class HistoryFullError extends Error {}
 
 const PAGE = 20;
 /** Bills looked at for the "who still owes" summary. */
@@ -84,6 +85,8 @@ export async function saveBill(userId: string, session: Session) {
   if (error) {
     // 23503: the anonymous user was deleted while its token was still valid.
     if (error.code === "23503") throw new UnknownUserError();
+    // Raised by the bills_enforce_cap trigger.
+    if (error.hint === "divido_history_full") throw new HistoryFullError();
     throw error;
   }
 }
