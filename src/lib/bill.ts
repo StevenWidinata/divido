@@ -81,6 +81,20 @@ export function billFromReceipt(r: Receipt): Bill {
   };
 }
 
+/** A bill typed in by hand: no photo, nothing printed to check against. */
+export function emptyBill(): Bill {
+  return {
+    merchant: null,
+    currency: "IDR",
+    items: [],
+    charges: [],
+    printedTotal: null,
+    pricesIncludeTax: false,
+    notes: [],
+    scannedAt: new Date().toISOString(),
+  };
+}
+
 function formatRate(rate: number) {
   return `${Number.isInteger(rate) ? rate : rate.toFixed(1).replace(".", ",")}%`;
 }

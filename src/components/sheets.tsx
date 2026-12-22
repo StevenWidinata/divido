@@ -69,7 +69,7 @@ export function ItemForm({
       }}
     >
       <Label htmlFor={`${id}n`}>Nama item</Label>
-      <input id={`${id}n`} className="field" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" autoFocus />
+      <input id={`${id}n`} className="field" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" autoFocus />
       <div className="mt-4 grid grid-cols-[88px_1fr] gap-3">
         <div>
           <Label htmlFor={`${id}q`}>Jumlah</Label>
@@ -254,6 +254,34 @@ export function PersonForm({
         autoFocus
       />
       <Actions onRemove={canRemove ? onRemove : undefined} removeLabel="Hapus orang" />
+    </form>
+  );
+}
+
+export function MerchantForm({ merchant, onSave }: { merchant: string | null; onSave: (m: string | null) => void }) {
+  const id = useId();
+  const [name, setName] = useState(merchant ?? "");
+  return (
+    <form
+      className="mt-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(name.trim() || null);
+      }}
+    >
+      <Label htmlFor={`${id}n`}>Nama tempat makan</Label>
+      <input
+        id={`${id}n`}
+        className="field"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Warung Bu Sri"
+        autoComplete="off"
+        autoCapitalize="words"
+        maxLength={80}
+        autoFocus
+      />
+      <Actions />
     </form>
   );
 }

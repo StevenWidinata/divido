@@ -10,15 +10,16 @@ import {
   ImageUp,
   Minus,
   Pencil,
+  PenLine,
   Plus,
   ReceiptText,
   RotateCcw,
   Send,
 } from "lucide-react";
 import { BigButton, Mark, Rolling, Segment, Sheet, Shell, cx } from "./ui";
-import { ChargeForm, ItemForm, PersonForm, ShareForm, TotalForm } from "./sheets";
+import { ChargeForm, ItemForm, MerchantForm, PersonForm, ShareForm, TotalForm } from "./sheets";
 import { prepareImage } from "@/lib/image";
-import { billFromReceipt, billTotals, newId, type Bill } from "@/lib/bill";
+import { billFromReceipt, billTotals, emptyBill, newId, type Bill } from "@/lib/bill";
 import { amount, money } from "@/lib/money";
 import { nextDefaultName, type Person } from "@/lib/people";
 import type { Receipt, ReceiptCheck } from "@/lib/receipt";
@@ -52,6 +53,7 @@ type EditTarget =
   | { kind: "item"; id: string }
   | { kind: "charge"; id: string }
   | { kind: "total" }
+  | { kind: "merchant" }
   | { kind: "person"; id: string };
 
 const MAX_PEOPLE = 30;
@@ -77,6 +79,8 @@ export function DividoApp() {
   const { reload: reloadHistory } = history;
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
+  // A bill typed in by hand opens straight onto its first, empty item.
+  const [firstItem, setFirstItem] = useState<string | null>(null);
 
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect -- reading this device's saved state once, after hydration */
@@ -99,7 +103,7 @@ export function DividoApp() {
   // Every bill also goes to this browser's history, a moment after the last change.
   const savedKey = useRef<string | null>(null);
   useEffect(() => {
-    if (!session || !historyEnabled) return;
+    if (!session || !historyEnabled || session.bill.items.length === 0) return;
     const key = JSON.stringify(session);
     if (savedKey.current === key) return;
     const t = setTimeout(() => {
@@ -199,8 +203,18 @@ export function DividoApp() {
 
   const pickCamera = () => cameraRef.current?.click();
   const pickGallery = () => galleryRef.current?.click();
+  const startManual = () => {
+    abortRef.current?.abort();
+    const first = { id: newId("i"), name: "", quantity: 1, lineTotal: 0 };
+    setSession(newSession({ ...emptyBill(), items: [first] }, countRef.current, loadLastPeople()));
+    setFirstItem(first.id);
+    setOpenError(null);
+    setView({ kind: "result" });
+    toTop();
+  };
   const goHome = () => {
     abortRef.current?.abort();
+    setFirstItem(null);
     setOpenError(null);
     setView({ kind: "home" });
     toTop();
@@ -255,6 +269,7 @@ export function DividoApp() {
           }}
           onBack={goHome}
           onNewScan={pickCamera}
+          firstItem={firstItem}
           scrollRef={scrollRef}
         />
       ) : (
@@ -276,6 +291,7 @@ export function DividoApp() {
                 }}
                 onCamera={pickCamera}
                 onGallery={pickGallery}
+                onManual={startManual}
                 onResume={() => setView({ kind: "result" })}
               />
             )}
@@ -293,7 +309,14 @@ export function DividoApp() {
               <Reading preview={view.preview} startedAt={view.startedAt} count={count} onCount={setCount} onCancel={goHome} />
             )}
             {view.kind === "error" && (
-              <ErrorView message={view.message} preview={view.preview} onCamera={pickCamera} onGallery={pickGallery} onBack={goHome} />
+              <ErrorView
+                message={view.message}
+                preview={view.preview}
+                onCamera={pickCamera}
+                onGallery={pickGallery}
+                onManual={startManual}
+                onBack={goHome}
+              />
             )}
           </div>
         </div>
@@ -315,6 +338,7 @@ function Home({
   onAll,
   onCamera,
   onGallery,
+  onManual,
   onResume,
 }: {
   today: string | null;
@@ -327,6 +351,7 @@ function Home({
   onAll: () => void;
   onCamera: () => void;
   onGallery: () => void;
+  onManual: () => void;
   onResume: () => void;
 }) {
   const s = SAMPLE_SPLIT;
@@ -386,6 +411,13 @@ function Home({
         icon={<ImageUp aria-hidden className="size-[18px]" strokeWidth={1.75} />}
         title="Pilih dari galeri"
         meta="Foto atau screenshot struk"
+      />
+
+      <PlateButton
+        onClick={onManual}
+        icon={<PenLine aria-hidden className="size-[18px]" strokeWidth={1.75} />}
+        title="Ketik sendiri"
+        meta="Tanpa foto, isi item dan harganya"
       />
 
       {showResume && (
@@ -561,12 +593,14 @@ function ErrorView({
   preview,
   onCamera,
   onGallery,
+  onManual,
   onBack,
 }: {
   message: string;
   preview?: string;
   onCamera: () => void;
   onGallery: () => void;
+  onManual: () => void;
   onBack: () => void;
 }) {
   return (
@@ -604,6 +638,12 @@ function ErrorView({
         title="Pilih dari galeri"
         meta="Foto atau screenshot struk"
       />
+      <PlateButton
+        onClick={onManual}
+        icon={<PenLine aria-hidden className="size-[18px]" strokeWidth={1.75} />}
+        title="Ketik sendiri"
+        meta="Isi item dan harganya tanpa foto"
+      />
     </div>
   );
 }
@@ -617,6 +657,7 @@ function Result({
   onTransfer,
   onBack,
   onNewScan,
+  firstItem,
   scrollRef,
 }: {
   session: Session;
@@ -625,13 +666,18 @@ function Result({
   onTransfer: (v: string) => void;
   onBack: () => void;
   onNewScan: () => void;
+  firstItem: string | null;
   scrollRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const { bill, people, mode, assignments, payerId, roundTo } = session;
   const cur = bill.currency;
   const [activeId, setActiveId] = useState<string>(people[0].id);
-  const [edit, setEdit] = useState<EditTarget | null>(null);
-  const [lastEdit, setLastEdit] = useState<EditTarget | null>(null);
+  // Open on the empty first item of a typed-in bill, but only while it is still empty.
+  const [edit, setEdit] = useState<EditTarget | null>(() => {
+    const it = firstItem ? session.bill.items.find((i) => i.id === firstItem) : undefined;
+    return it && !it.name && it.lineTotal === 0 ? { kind: "item", id: it.id } : null;
+  });
+  const [lastEdit, setLastEdit] = useState<EditTarget | null>(edit);
   const [shareOpen, setShareOpen] = useState(false);
 
   const active = people.find((p) => p.id === activeId) ?? people[0];
@@ -721,7 +767,11 @@ function Result({
         ? "Pajak, service atau diskon"
         : shown?.kind === "total"
           ? "Total struk"
-          : "Nama";
+          : shown?.kind === "merchant"
+            ? "Nama tagihan"
+            : "Nama";
+  // Typed in by hand, or a receipt without a printed total: nothing to check the lines against.
+  const nothingPrinted = bill.printedTotal == null;
 
   const unassignedCount = split.unassigned.length;
   const perPerson = split.shares[0]?.amount ?? 0;
@@ -743,8 +793,16 @@ function Result({
           <p className="cap mt-4" suppressHydrationWarning>
             {shortFmt.format(new Date(bill.scannedAt))}
           </p>
-          <h1 className="mt-0.5 truncate text-[26px] leading-8 font-medium tracking-[-0.8px]">
-            {bill.merchant || "Struk tanpa nama"}
+          <h1 className="mt-0.5 text-[26px] leading-8 font-medium tracking-[-0.8px]">
+            <button
+              type="button"
+              onClick={() => openEdit({ kind: "merchant" })}
+              aria-label={`${bill.merchant || "Tagihan tanpa nama"}, ubah nama`}
+              className="-mx-1 flex max-w-full items-center gap-2 rounded-xl px-1 text-left transition-colors duration-150 hover:text-ink/80"
+            >
+              <span className={cx("truncate", !bill.merchant && "text-ink/60")}>{bill.merchant || "Tagihan tanpa nama"}</span>
+              <Pencil aria-hidden className="size-4 flex-none text-ink/40" strokeWidth={1.75} />
+            </button>
           </h1>
 
           {/* hero card */}
@@ -825,6 +883,9 @@ function Result({
             {mode === "items" && <p className="flex-none text-[12px] text-ink/40">Makan bareng? Pilih tiap orang</p>}
           </div>
           <div className="gls mt-2 rounded-[28px] p-2">
+            {bill.items.length === 0 && (
+              <p className="px-3 pt-3 pb-1 text-[14px] leading-5 text-ink/50">Belum ada item. Tambahkan yang dipesan satu per satu.</p>
+            )}
             <ul>
               {bill.items.map((item) => {
                 const owners = (assignments[item.id] ?? []).filter((id) => indexOf(id) >= 0);
@@ -915,7 +976,7 @@ function Result({
               className="flex h-12 w-full items-center gap-2 rounded-[20px] px-3 text-[14px] text-ink/55 transition-colors duration-150 hover:bg-white/5 hover:text-ink"
             >
               <Plus aria-hidden className="size-4" strokeWidth={1.75} />
-              Tambah item yang terlewat
+              {nothingPrinted ? "Tambah item" : "Tambah item yang terlewat"}
             </button>
           </div>
 
@@ -955,7 +1016,9 @@ function Result({
               <span className="font-mono text-[17px] text-lime tabular">{money(totals.payable, cur)}</span>
             </button>
             <div className="px-3 pt-1 pb-3 text-[12px] leading-[18px]">
-              {totals.diff === 0 ? (
+              {nothingPrinted ? (
+                <p className="text-ink/45">Dihitung dari semua baris di atas. Ketuk total kalau struknya berbeda.</p>
+              ) : totals.diff === 0 ? (
                 <p className="flex items-center gap-2 text-ink/45">
                   <Check aria-hidden className="size-3.5 flex-none" strokeWidth={2} />
                   Semua baris cocok dengan total struk
@@ -1072,7 +1135,7 @@ function Result({
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-screen from-55% to-transparent px-5 pt-8 pb-[max(20px,env(safe-area-inset-bottom))] sm:pb-7">
         <div className="pointer-events-auto">
-          <BigButton onClick={() => {
+          <BigButton disabled={bill.items.length === 0} onClick={() => {
               setEdit(null);
               setShareOpen(true);
               void shared.ensure();
@@ -1122,6 +1185,16 @@ function Result({
               />
             ) : null;
           })()}
+        {shown?.kind === "merchant" && (
+          <MerchantForm
+            key={`merchant-${bill.merchant ?? ""}`}
+            merchant={bill.merchant}
+            onSave={(m) => {
+              patchBill({ merchant: m });
+              closeEdit();
+            }}
+          />
+        )}
         {shown?.kind === "total" && (
           <TotalForm
             key={`total-${totals.payable}`}
