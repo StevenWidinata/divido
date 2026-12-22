@@ -40,7 +40,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-screen sm:[background:var(--stage-ground)]">
+    <div className="fixed inset-0 overflow-clip bg-screen sm:[background:var(--stage-ground)]">
       <canvas
         ref={grainRef}
         width={480}
@@ -57,7 +57,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         }}
       />
       <div className="absolute inset-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-[844px] sm:w-[390px] sm:[transform:translate(-50%,-50%)_scale(var(--phone-scale,1))] sm:rounded-[60px] sm:bg-frame sm:p-[10px] sm:shadow-[inset_0_0_0_1px_rgba(255,255,255,.08),inset_0_1px_0_rgba(255,255,255,.14),0_40px_80px_rgba(0,0,0,.5)]">
-        <div className="relative isolate h-full w-full overflow-hidden bg-screen sm:rounded-[50px]">
+        <div className="relative isolate h-full w-full overflow-clip bg-screen sm:rounded-[50px]">
           <div aria-hidden className="pointer-events-none absolute -top-10 -right-32 z-0 h-[260px] w-[300px] rounded-full blur-[18px] [background:radial-gradient(closest-side,rgba(227,243,90,.45),rgba(227,243,90,.1)_55%,rgba(227,243,90,0))]" />
           <div aria-hidden className="pointer-events-none absolute top-[520px] -left-36 z-0 h-[260px] w-[300px] rounded-full blur-[20px] [background:radial-gradient(closest-side,rgba(243,242,233,.18),rgba(243,242,233,0))]" />
           <div aria-hidden className="absolute top-3 left-1/2 z-[60] hidden h-8 w-28 -translate-x-1/2 rounded-2xl bg-black sm:block" />
