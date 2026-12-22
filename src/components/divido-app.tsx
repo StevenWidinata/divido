@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import { BigButton, Mark, Rolling, Segment, Sheet, Shell, cx } from "./ui";
 import { ChargeForm, ItemForm, MerchantForm, PersonForm, ShareForm, TotalForm } from "./sheets";
-import { prepareImage } from "@/lib/image";
+import { prepareImage, type PreparedImage } from "@/lib/image";
+import { readOnDevice } from "@/lib/ocr";
 import { billFromReceipt, billTotals, emptyBill, newId, type Bill } from "@/lib/bill";
 import { amount, money } from "@/lib/money";
 import { nextDefaultName, type Person } from "@/lib/people";
@@ -42,7 +43,7 @@ import { HistoryRow, HistoryView, OwedCard, OwedCardPlaceholder, useHistory, typ
 
 type View =
   | { kind: "home" }
-  | { kind: "reading"; preview: string; startedAt: number }
+  | { kind: "reading"; preview: string; startedAt: number; onDevice: boolean }
   | { kind: "result" }
   | { kind: "history" }
   | { kind: "error"; message: string; preview?: string };
@@ -61,7 +62,36 @@ const MAX_PEOPLE = 30;
 const dayFmt = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long" });
 const shortFmt = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function DividoApp() {
+/** The AI reader is off, busy or down: the phone can still try. */
+class ReaderUnavailable extends Error {}
+
+async function readWithAI(image: PreparedImage, signal: AbortSignal): Promise<Receipt> {
+  let res: Response;
+  try {
+    res = await fetch("/api/scan", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ image: image.base64, mediaType: image.mediaType }),
+      signal,
+    });
+  } catch {
+    // Offline, or something (an ad blocker, say) stopped the bot check that wraps this call.
+    throw new ReaderUnavailable("Tidak tersambung ke server. Cek koneksi lalu coba lagi.");
+  }
+  let data: ScanResponse;
+  try {
+    data = (await res.json()) as ScanResponse;
+  } catch {
+    throw new ReaderUnavailable("Server tidak menjawab dengan benar. Coba lagi.");
+  }
+  if (!res.ok || "error" in data) {
+    const message = "error" in data ? data.error : "Gagal membaca struk. Coba lagi.";
+    throw res.status === 429 || res.status >= 500 ? new ReaderUnavailable(message) : new Error(message);
+  }
+  return data.receipt;
+}
+
+export function DividoApp({ aiScan }: { aiScan: boolean }) {
   const [view, setView] = useState<View>({ kind: "home" });
   const [session, setSession] = useState<Session | null>(null);
   const [count, setCount] = useState(2);
@@ -131,28 +161,29 @@ export function DividoApp() {
     try {
       const image = await prepareImage(file);
       preview = image.previewUrl;
-      setView({ kind: "reading", preview, startedAt: Date.now() });
+      if (controller.signal.aborted) return;
+      setView({ kind: "reading", preview, startedAt: Date.now(), onDevice: !aiScan });
       toTop();
-      const res = await fetch("/api/scan", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ image: image.base64, mediaType: image.mediaType }),
-        signal: controller.signal,
-      });
-      let data: ScanResponse;
-      try {
-        data = (await res.json()) as ScanResponse;
-      } catch {
-        throw new Error(
-          res.status === 413 ? "Fotonya terlalu besar. Coba foto ulang." : "Server tidak menjawab dengan benar. Coba lagi.",
-        );
+      let receipt: Receipt | null = null;
+      if (aiScan) {
+        try {
+          receipt = await readWithAI(image, controller.signal);
+        } catch (e) {
+          if (controller.signal.aborted || !(e instanceof ReaderUnavailable)) throw e;
+          setView({ kind: "reading", preview, startedAt: Date.now(), onDevice: true });
+        }
       }
-      if (!res.ok || "error" in data) {
-        throw new Error("error" in data ? data.error : "Gagal membaca struk. Coba lagi.");
+      if (!receipt) {
+        receipt = await readOnDevice(image.canvas, controller.signal);
+        receipt.unreadable_notes.push("Dibaca di HP ini tanpa AI, jadi bisa salah. Cocokkan tiap baris dengan struknya.");
+        if (receipt.total === null) {
+          receipt.unreadable_notes.push("Total struk tidak terbaca. Ketuk Total dan isi angkanya supaya bisa dicocokkan.");
+        }
       }
-      const bill = billFromReceipt(data.receipt);
+      if (controller.signal.aborted) return;
+      const bill = billFromReceipt(receipt);
       if (bill.items.length === 0) {
-        throw new Error("Tidak ada item yang terbaca. Foto lebih dekat dan pastikan seluruh struk terlihat.");
+        throw new Error("Tidak ada item yang terbaca. Foto lebih dekat dan lurus, atau ketik sendiri.");
       }
       setSession(newSession(bill, countRef.current, loadLastPeople()));
       setView({ kind: "result" });
@@ -167,7 +198,7 @@ export function DividoApp() {
             : "Gagal membaca struk. Coba lagi.";
       setView({ kind: "error", message, preview });
     }
-  }, []);
+  }, [aiScan]);
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -277,6 +308,7 @@ export function DividoApp() {
           <div className="px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))] sm:pt-16">
             {view.kind === "home" && (
               <Home
+                aiScan={aiScan}
                 today={today}
                 session={session}
                 history={history.state}
@@ -306,7 +338,7 @@ export function DividoApp() {
               </>
             )}
             {view.kind === "reading" && (
-              <Reading preview={view.preview} startedAt={view.startedAt} count={count} onCount={setCount} onCancel={goHome} />
+              <Reading key={view.startedAt} preview={view.preview} startedAt={view.startedAt} onDevice={view.onDevice} count={count} onCount={setCount} onCancel={goHome} />
             )}
             {view.kind === "error" && (
               <ErrorView
@@ -328,6 +360,7 @@ export function DividoApp() {
 /* ---------------------------------------------------------------- home */
 
 function Home({
+  aiScan,
   today,
   session,
   history,
@@ -341,6 +374,7 @@ function Home({
   onManual,
   onResume,
 }: {
+  aiScan: boolean;
   today: string | null;
   session: Session | null;
   history: HistoryState;
@@ -456,7 +490,10 @@ function Home({
       )}
 
       <p className="mt-5 px-1 text-[13px] leading-5 text-ink/40">
-        Struk dibaca AI lalu dicek ke totalnya. Tetap lihat sekilas sebelum transfer. Di laptop, foto bisa ditarik ke sini
+        {aiScan
+          ? "Struk dibaca AI lalu dicek ke totalnya. Tetap lihat sekilas sebelum transfer."
+          : "Struk dibaca langsung di HP, fotonya tidak dikirim ke mana pun. Screenshot terbaca paling baik; struk kertas perlu dicek lagi."}{" "}
+        Di laptop, foto bisa ditarik ke sini
         atau ditempel dengan Ctrl+V.
       </p>
     </div>
@@ -512,12 +549,14 @@ function ShareBar({ split }: { split: SplitResult }) {
 function Reading({
   preview,
   startedAt,
+  onDevice,
   count,
   onCount,
   onCancel,
 }: {
   preview: string;
   startedAt: number;
+  onDevice: boolean;
   count: number;
   onCount: (n: number) => void;
   onCancel: () => void;
@@ -543,7 +582,9 @@ function Reading({
         </div>
       </div>
       <p className="mt-3 px-1 text-[13px] leading-5 text-ink/50">
-        Biasanya 10 sampai 30 detik. Kalau totalnya tidak cocok, struk dibaca sekali lagi.
+        {onDevice
+          ? "Dibaca di HP ini, tanpa mengirim foto. Yang pertama kali agak lama karena pembacanya diunduh dulu."
+          : "Biasanya 10 sampai 30 detik. Kalau totalnya tidak cocok, struk dibaca sekali lagi."}
       </p>
 
       <div className="gls mt-4 rounded-[28px] p-5">

@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: security },
+      // The on-device receipt reader; its path changes when its version does.
+      { source: "/ocr/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       // A bill link is the key to that bill: never leak it, never index it.
       {
         source: "/b/:slug",

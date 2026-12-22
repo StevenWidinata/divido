@@ -8,6 +8,8 @@ export type PreparedImage = {
   base64: string;
   mediaType: "image/jpeg";
   previewUrl: string;
+  /** the same picture before JPEG compression, for reading on the device */
+  canvas: HTMLCanvasElement;
   width: number;
   height: number;
 };
@@ -63,6 +65,7 @@ export async function prepareImage(file: File): Promise<PreparedImage> {
     base64,
     mediaType: "image/jpeg",
     previewUrl: URL.createObjectURL(blob),
+    canvas,
     width,
     height,
   };

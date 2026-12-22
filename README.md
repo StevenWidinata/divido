@@ -4,11 +4,13 @@ Take a photo of the receipt after a meal with friends, and Divido tells everyone
 
 Claude reads every item, add-on, discount, tax (PB1, PPN), service charge and rounding line from the photo. Divido then checks that the lines add up to the printed total, and reads the receipt again if they don't. Then it splits the bill. Any line can be corrected by tapping it.
 
+Without an API key, or when Claude is busy, the receipt is read in the browser instead (see [Reading on the phone](#reading-on-the-phone)). A bill can also be typed in by hand.
+
 ## Run it locally
 
 ```bash
 npm install
-cp .env.example .env.local   # then put your Anthropic API key in it
+cp .env.example .env.local   # an Anthropic API key here is optional
 npm run dev
 ```
 
@@ -29,11 +31,17 @@ History needs no sign-up. The first time a browser saves a bill, it gets an anon
 
 The local API runs on port 54421 (set in `supabase/config.jsonc`) because 54321 was taken on the dev machine.
 
+## Reading on the phone
+
+[Tesseract.js](https://github.com/naptha/tesseract.js) turns the photo into text in the browser, and `src/lib/receipt-text.ts` turns that text into items, charges and a total. The photo never leaves the phone and there is nothing to pay. It reads screenshots well. Paper receipts, above all crumpled or tilted ones, often need a line or two fixed by hand, and the app says so on every bill read this way.
+
+It tries up to three times (`src/lib/ocr.ts`) and stops as soon as the lines add up to the total. `scripts/copy-ocr.mjs` copies the reader's files to `public/ocr/` before `dev` and `build`, so they come from this site and not from a CDN. They are cached for a year: when upgrading those packages, change `v1` in that script and in `src/lib/ocr.ts`.
+
 ## Environment
 
 | Variable | What it does |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | Used by `/api/scan` on the server to read the photo. Never sent to the browser. |
+| `ANTHROPIC_API_KEY` | Optional. Used by `/api/scan` on the server to read the photo. Never sent to the browser. Without it, receipts are read on the phone. Redeploy after adding it. |
 | `SUPABASE_URL` | Supabase API URL. Server only. |
 | `SUPABASE_SECRET_KEY` | Supabase secret key (`sb_secret_…`). Server only, never `NEXT_PUBLIC_`. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Same API URL, for the browser's anonymous history account. |
