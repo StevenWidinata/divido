@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 import { NotConfiguredError } from "./bills";
 
 const MAX_BODY = 96 * 1024;
@@ -27,6 +28,8 @@ export function fail(status: number, error: string) {
 
 /** Turn an unexpected error into a response without leaking internals. */
 export function serverError(e: unknown, where: string) {
+  // Next's own signals (like "this route is dynamic" while prerendering) aren't errors.
+  unstable_rethrow(e);
   if (e instanceof BodyError) {
     return fail(e.message === "too_large" ? 413 : e.message === "bad_type" ? 415 : 400, "Data tagihan tidak valid.");
   }

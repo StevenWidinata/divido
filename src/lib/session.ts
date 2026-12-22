@@ -1,9 +1,11 @@
-import type { Bill } from "./bill";
+import { uuid, type Bill } from "./bill";
 import { makePeople, resizePeople, type Person } from "./people";
 import type { Assignments, RoundTo, SplitMode } from "./split";
 
 /** Everything about one bill being split, kept between visits. */
 export type Session = {
+  /** stable id for this bill, also its key in the saved history */
+  id: string;
   bill: Bill;
   people: Person[];
   mode: SplitMode;
@@ -12,6 +14,8 @@ export type Session = {
   roundTo: RoundTo;
   /** set once the bill has been shared by link; the token lets this browser update it */
   share?: { slug: string; editToken: string } | null;
+  /** who has transferred, as ticked on this device; a shared link keeps its own list */
+  paid?: string[];
 };
 
 const SESSION_KEY = "divido:session:v2";
@@ -22,6 +26,7 @@ const NAMES_KEY = "divido:names";
 export function newSession(bill: Bill, count: number, previous: Person[] | null): Session {
   const people = previous && previous.length ? resizePeople(previous, count) : makePeople(count);
   return {
+    id: uuid(),
     bill,
     people,
     mode: "equal",
@@ -36,7 +41,10 @@ export function loadSession(): Session | null {
     const raw = localStorage.getItem(SESSION_KEY);
     if (raw) {
       const s = JSON.parse(raw) as Session;
-      if (s?.bill && Array.isArray(s.bill.items) && Array.isArray(s.people) && s.people.length) return s;
+      if (s?.bill && Array.isArray(s.bill.items) && Array.isArray(s.people) && s.people.length) {
+        // Bills saved before history existed get their id now.
+        return typeof s.id === "string" && s.id ? s : { ...s, id: uuid() };
+      }
     }
     // Bills saved before names and per-item splitting existed.
     const old = localStorage.getItem(OLD_KEY);

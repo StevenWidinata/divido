@@ -6,6 +6,7 @@ import type { Session } from "../session";
 import { shareText } from "../share-text";
 
 const session: Session = {
+  id: "0b9c8d1e-2f3a-4b5c-8d7e-6f5a4b3c2d1e",
   bill: SAMPLE_BILL,
   people: SAMPLE_PEOPLE,
   mode: "items",

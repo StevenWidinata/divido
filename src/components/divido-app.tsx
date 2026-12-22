@@ -35,12 +35,15 @@ import {
 } from "@/lib/session";
 import { shareText } from "@/lib/share-text";
 import { buildSnapshot } from "@/lib/shared";
-import { ShareError, createShare, fetchShared, shareUrl, updateShare } from "@/lib/shared-client";
+import { ShareError, createShare, fetchShared, markPaid, shareUrl, updateShare } from "@/lib/shared-client";
+import { historyEnabled, loadHistory, saveHistory } from "@/lib/history-client";
+import { HistoryRow, HistoryView, OwedCard, OwedCardPlaceholder, useHistory, type HistoryState } from "./history";
 
 type View =
   | { kind: "home" }
   | { kind: "reading"; preview: string; startedAt: number }
   | { kind: "result" }
+  | { kind: "history" }
   | { kind: "error"; message: string; preview?: string };
 
 type ScanResponse = { receipt: Receipt; check: ReceiptCheck; attempts: number } | { error: string };
@@ -70,6 +73,10 @@ export function DividoApp() {
   useEffect(() => {
     countRef.current = count;
   }, [count]);
+  const history = useHistory();
+  const { reload: reloadHistory } = history;
+  const [opening, setOpening] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
 
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect -- reading this device's saved state once, after hydration */
@@ -88,6 +95,27 @@ export function DividoApp() {
   useEffect(() => {
     if (session) saveSession(session);
   }, [session]);
+
+  // Every bill also goes to this browser's history, a moment after the last change.
+  const savedKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!session || !historyEnabled) return;
+    const key = JSON.stringify(session);
+    if (savedKey.current === key) return;
+    const t = setTimeout(() => {
+      saveHistory(session)
+        .then((r) => {
+          if (r !== null) savedKey.current = key;
+        })
+        .catch(() => undefined);
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [session]);
+
+  // Fresh history whenever Home or the list is shown.
+  useEffect(() => {
+    if (view.kind === "home" || view.kind === "history") void reloadHistory();
+  }, [view.kind, reloadHistory]);
 
   const toTop = () => scrollRef.current?.scrollTo({ top: 0 });
 
@@ -173,8 +201,41 @@ export function DividoApp() {
   const pickGallery = () => galleryRef.current?.click();
   const goHome = () => {
     abortRef.current?.abort();
+    setOpenError(null);
     setView({ kind: "home" });
     toTop();
+  };
+
+  const openBill = async (id: string) => {
+    if (opening) return;
+    if (session?.id === id) {
+      setView({ kind: "result" });
+      toTop();
+      return;
+    }
+    setOpening(id);
+    setOpenError(null);
+    try {
+      // Don't lose edits to the bill on screen that haven't been saved yet.
+      if (session && savedKey.current !== JSON.stringify(session)) await saveHistory(session).catch(() => undefined);
+      const loaded = await loadHistory(id);
+      if (!loaded) throw new Error("not found");
+      savedKey.current = JSON.stringify(loaded);
+      setSession(loaded);
+      setView({ kind: "result" });
+      toTop();
+    } catch {
+      setOpenError("Tagihan belum bisa dibuka. Cek koneksi lalu coba lagi.");
+    } finally {
+      setOpening(null);
+    }
+  };
+
+  // A bill deleted from history is also forgotten on this device.
+  const onDeleted = (id: string) => {
+    if (session?.id !== id) return;
+    setSession(null);
+    saveSession(null);
   };
 
   return (
@@ -184,6 +245,7 @@ export function DividoApp() {
 
       {view.kind === "result" && session ? (
         <Result
+          key={session.id}
           session={session}
           setSession={setSession}
           transferInfo={transferInfo}
@@ -202,10 +264,30 @@ export function DividoApp() {
               <Home
                 today={today}
                 session={session}
+                history={history.state}
+                onRetryHistory={() => void reloadHistory()}
+                onOpen={openBill}
+                opening={opening}
+                openError={openError}
+                onAll={() => {
+                  setOpenError(null);
+                  setView({ kind: "history" });
+                  toTop();
+                }}
                 onCamera={pickCamera}
                 onGallery={pickGallery}
                 onResume={() => setView({ kind: "result" })}
               />
+            )}
+            {view.kind === "history" && (
+              <>
+                <HistoryView history={history} onOpen={openBill} onBack={goHome} onDeleted={onDeleted} />
+                {openError && (
+                  <p role="alert" className="mt-3 px-1 text-[13px] leading-5 text-warn">
+                    {openError}
+                  </p>
+                )}
+              </>
             )}
             {view.kind === "reading" && (
               <Reading preview={view.preview} startedAt={view.startedAt} count={count} onCount={setCount} onCancel={goHome} />
@@ -225,40 +307,62 @@ export function DividoApp() {
 function Home({
   today,
   session,
+  history,
+  onRetryHistory,
+  onOpen,
+  opening,
+  openError,
+  onAll,
   onCamera,
   onGallery,
   onResume,
 }: {
   today: string | null;
   session: Session | null;
+  history: HistoryState;
+  onRetryHistory: () => void;
+  onOpen: (id: string) => void;
+  opening: string | null;
+  openError: string | null;
+  onAll: () => void;
   onCamera: () => void;
   onGallery: () => void;
   onResume: () => void;
 }) {
   const s = SAMPLE_SPLIT;
+  const entries = history.status === "ready" ? history.entries : [];
+  const recent = entries.slice(0, 3);
+  // The bill on this device is usually the newest in history: no need to show it twice.
+  const showResume = session && !recent.some((e) => e.id === session.id);
   return (
     <div className="rise">
       <p className="cap min-h-4">{today ?? ""}</p>
       <h1 className="mt-0.5 text-[26px] leading-8 font-medium tracking-[-0.8px]">Divido</h1>
 
-      <section aria-label="Contoh hasil" className="gls mt-5 rounded-[32px] p-5">
-        <div className="flex items-center justify-between text-[13px] leading-4 text-ink/60">
-          <span>Contoh: makan berempat</span>
-          <span className="flex h-6 items-center rounded-xl bg-lime/14 px-2.5 text-[12px] font-medium text-lime">Per item</span>
-        </div>
-        <p className="mt-2 text-[52px] leading-[60px] font-light tracking-[-2.4px] tabular">{money(s.payable)}</p>
-        <p className="mt-1 text-[14px] leading-5 text-ink/50">{SAMPLE_BILL.merchant}, pajak dan service ikut dibagi</p>
-        <ShareBar split={s} />
-        <ul className="mt-4 flex flex-col gap-2.5">
-          {s.shares.map((sh, i) => (
-            <li key={sh.person.id} className="flex items-center gap-3">
-              <Mark name={sh.person.name} index={i} size={28} />
-              <span className="flex-1 text-[14px] text-ink/80">{sh.person.name}</span>
-              <span className="font-mono text-[14px] tabular">{amount(sh.amount)}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {history.status === "ready" && entries.length > 0 ? (
+        <OwedCard owed={history.owed} openBills={history.openBills} />
+      ) : history.status === "loading" || history.status === "error" ? (
+        <OwedCardPlaceholder failed={history.status === "error"} onRetry={onRetryHistory} />
+      ) : (
+        <section aria-label="Contoh hasil" className="gls mt-5 rounded-[32px] p-5">
+          <div className="flex items-center justify-between text-[13px] leading-4 text-ink/60">
+            <span>Contoh: makan berempat</span>
+            <span className="flex h-6 items-center rounded-xl bg-lime/14 px-2.5 text-[12px] font-medium text-lime">Per item</span>
+          </div>
+          <p className="mt-2 text-[52px] leading-[60px] font-light tracking-[-2.4px] tabular">{money(s.payable)}</p>
+          <p className="mt-1 text-[14px] leading-5 text-ink/50">{SAMPLE_BILL.merchant}, pajak dan service ikut dibagi</p>
+          <ShareBar split={s} />
+          <ul className="mt-4 flex flex-col gap-2.5">
+            {s.shares.map((sh, i) => (
+              <li key={sh.person.id} className="flex items-center gap-3">
+                <Mark name={sh.person.name} index={i} size={28} />
+                <span className="flex-1 text-[14px] text-ink/80">{sh.person.name}</span>
+                <span className="font-mono text-[14px] tabular">{amount(sh.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <button
         type="button"
@@ -284,7 +388,7 @@ function Home({
         meta="Foto atau screenshot struk"
       />
 
-      {session && (
+      {showResume && (
         <PlateButton
           onClick={onResume}
           icon={<ReceiptText aria-hidden className="size-[18px]" strokeWidth={1.75} />}
@@ -292,6 +396,31 @@ function Home({
           meta="Lanjutkan pembagian terakhir"
           right={<span className="font-mono text-[15px] tabular">{amount(billTotals(session.bill).payable, session.bill.currency)}</span>}
         />
+      )}
+
+      {recent.length > 0 && (
+        <>
+          <div className="mt-6 flex items-center justify-between gap-3">
+            <p className="cap">Riwayat</p>
+            <button
+              type="button"
+              onClick={onAll}
+              className="-mr-3 flex h-11 items-center rounded-[22px] px-3 text-[13px] text-ink/60 transition-colors duration-150 hover:text-ink"
+            >
+              Lihat semua
+            </button>
+          </div>
+          <ul className="mt-1 flex flex-col gap-2" aria-busy={opening !== null}>
+            {recent.map((e) => (
+              <HistoryRow key={e.id} entry={e} onOpen={onOpen} />
+            ))}
+          </ul>
+          {openError && (
+            <p role="alert" className="mt-3 px-1 text-[13px] leading-5 text-warn">
+              {openError}
+            </p>
+          )}
+        </>
       )}
 
       <p className="mt-5 px-1 text-[13px] leading-5 text-ink/40">
@@ -513,6 +642,13 @@ function Result({
   );
   const payer = people.find((p) => p.id === payerId) ?? null;
   const shared = useSharedBill(session, split, transferInfo, setSession);
+  // A shared link keeps its own list (friends tick themselves there); otherwise this device's.
+  const paidIds = session.share ? shared.paid : (session.paid ?? []);
+  const togglePaid = (personId: string) => {
+    const on = !paidIds.includes(personId);
+    if (session.share) shared.setPaidFor(personId, on);
+    else patch({ paid: on ? [...paidIds, personId] : paidIds.filter((id) => id !== personId) });
+  };
   const indexOf = (id: string) => people.findIndex((p) => p.id === id);
 
   // Functional updates, so async work (sharing) never writes over newer edits.
@@ -845,26 +981,25 @@ function Result({
           {/* shares */}
           <div className="mt-6 flex items-baseline justify-between gap-3">
             <p className="cap">Tagihan per orang</p>
-            {session.share && people.length > 1 && (
+            {people.length > 1 && (
               <p className="text-[12px] text-ink/40 tabular">
-                {shared.paid.filter((id) => id !== payerId).length} dari {people.length - (payer ? 1 : 0)} sudah transfer
+                {paidIds.filter((id) => id !== payerId && indexOf(id) >= 0).length} dari {people.length - (payer ? 1 : 0)}{" "}
+                sudah transfer
               </p>
             )}
           </div>
           <ul className="mt-2 flex flex-col gap-2">
             {split.shares.map((sh, i) => {
               const isPayer = payer?.id === sh.person.id && people.length > 1;
-              const hasPaid = shared.paid.includes(sh.person.id);
+              const hasPaid = !isPayer && paidIds.includes(sh.person.id);
+              const canTick = !isPayer && people.length > 1;
               const meta = hasPaid
                 ? "Sudah transfer"
                 : mode === "equal"
                   ? "Bagi rata"
                   : `${sh.lines.length} item${sh.lines.some((l) => l.sharedBy > 1) ? ", ada yang dibagi" : ""}`;
-              return (
-                <li
-                  key={sh.person.id}
-                  className={cx("flex min-h-20 items-center gap-3 rounded-[28px] px-5 py-3", isPayer ? "lime" : "gls")}
-                >
+              const body = (
+                <>
                   {isPayer ? (
                     <span className="grid size-11 flex-none place-items-center rounded-full bg-screen text-lime">
                       <Check aria-hidden className="size-5" strokeWidth={2} />
@@ -885,14 +1020,50 @@ function Result({
                   </span>
                   <Rolling
                     text={amount(sh.amount, cur)}
-                    className={cx("font-mono text-[15px] tabular", hasPaid && !isPayer && "text-ink/45 line-through")}
+                    className={cx("font-mono text-[15px] tabular", hasPaid && "text-ink/45 line-through")}
                   />
+                  {canTick && (
+                    <span
+                      aria-hidden
+                      className={cx(
+                        "grid size-5 flex-none place-items-center rounded-full transition-colors duration-150",
+                        hasPaid ? "bg-lime text-screen" : "shadow-[inset_0_0_0_1.5px_rgba(243,242,233,.25)]",
+                      )}
+                    >
+                      {hasPaid && <Check className="size-3" strokeWidth={3} />}
+                    </span>
+                  )}
+                </>
+              );
+              return (
+                <li key={sh.person.id}>
+                  {canTick ? (
+                    <button
+                      type="button"
+                      onClick={() => togglePaid(sh.person.id)}
+                      aria-pressed={hasPaid}
+                      aria-label={`${sh.person.name}, ${amount(sh.amount, cur)}, ${hasPaid ? "sudah transfer" : "belum transfer"}`}
+                      className="gls flex min-h-20 w-full items-center gap-3 rounded-[28px] px-5 py-3 text-left transition-[background-color,transform] duration-150 hover:bg-white/8 active:scale-[0.99]"
+                    >
+                      {body}
+                    </button>
+                  ) : (
+                    <div className={cx("flex min-h-20 items-center gap-3 rounded-[28px] px-5 py-3", isPayer ? "lime" : "gls")}>
+                      {body}
+                    </div>
+                  )}
                 </li>
               );
             })}
           </ul>
-          {split.over > 0 && (
+          {people.length > 1 && (
             <p className="mt-3 px-1 text-[13px] leading-5 text-ink/45">
+              Ketuk nama yang sudah transfer, misalnya yang bayar tunai.
+              {session.share ? " Teman juga bisa menandai sendiri lewat link." : ""}
+            </p>
+          )}
+          {split.over > 0 && (
+            <p className="mt-2 px-1 text-[13px] leading-5 text-ink/45">
               Dibulatkan ke atas per {money(split.roundTo, cur)}, terkumpul {money(split.over, cur)} lebih dari tagihan.
             </p>
           )}
@@ -1034,8 +1205,9 @@ function useSharedBill(
     setState("creating");
     setError(null);
     try {
-      const created = await createShare(snapshot);
+      const created = await createShare(snapshot, session.paid ?? []);
       sentKey.current = snapshotKey;
+      setPaid(session.paid ?? []);
       setSession((s) => (s ? { ...s, share: created } : s));
       setState("ready");
     } catch (e) {
@@ -1044,7 +1216,7 @@ function useSharedBill(
     } finally {
       creating.current = false;
     }
-  }, [share, snapshot, snapshotKey, setSession]);
+  }, [share, snapshot, snapshotKey, setSession, session.paid]);
 
   // Send edits to the shared page, a moment after the last change.
   useEffect(() => {
@@ -1072,7 +1244,14 @@ function useSharedBill(
       if (document.visibilityState !== "visible") return;
       fetchShared(share.slug)
         .then((b) => {
-          if (alive) setPaid(b.paid);
+          if (!alive) return;
+          setPaid(b.paid);
+          // Keep this device's copy too, so history still knows after the link expires.
+          setSession((s) => {
+            if (!s) return s;
+            const same = (s.paid ?? []).length === b.paid.length && b.paid.every((id) => s.paid?.includes(id));
+            return same ? s : { ...s, paid: b.paid };
+          });
         })
         .catch(() => undefined);
     };
@@ -1084,13 +1263,26 @@ function useSharedBill(
       clearInterval(t);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [share]);
+  }, [share, setSession]);
+
+  /** Tick someone on the shared link; shown at once, undone if the server refuses. */
+  const setPaidFor = useCallback(
+    (personId: string, on: boolean) => {
+      if (!share) return;
+      const apply = (v: boolean) =>
+        setPaid((p) => (v ? (p.includes(personId) ? p : [...p, personId]) : p.filter((id) => id !== personId)));
+      apply(on);
+      markPaid(share.slug, personId, on).catch(() => apply(!on));
+    },
+    [share],
+  );
 
   return {
     state: share ? ("ready" as const) : state,
     error,
     link: share ? shareUrl(share.slug) : null,
     paid: share ? paid : [],
+    setPaidFor,
     ensure,
   };
 }

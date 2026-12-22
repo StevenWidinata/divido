@@ -14,7 +14,7 @@ let client: SupabaseClient | null = null;
 
 export class NotConfiguredError extends Error {}
 
-function db() {
+export function db() {
   if (client) return client;
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;
@@ -25,21 +25,33 @@ function db() {
   return client;
 }
 
-const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
-function sameHash(a: string, b: string) {
+export function sameHash(a: string, b: string) {
   const x = Buffer.from(a, "hex");
   const y = Buffer.from(b, "hex");
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-export async function createBill(snapshot: Snapshot) {
+/** Save a bill for sharing. `paid` carries over ticks made before the link existed. */
+export async function createBill(snapshot: Snapshot, paid: string[] = []) {
   const slug = randomBytes(16).toString("base64url"); // 22 chars, 128 bits
   const editToken = randomBytes(32).toString("base64url");
-  const { error } = await db()
+  const { data, error } = await db()
     .from("shared_bills")
-    .insert({ slug, edit_token_hash: sha256(editToken), snapshot });
+    .insert({ slug, edit_token_hash: sha256(editToken), snapshot })
+    .select("id")
+    .single<{ id: number }>();
   if (error) throw error;
+
+  const ids = new Set(snapshot.people.map((p) => p.id));
+  const carried = [...new Set(paid)].filter((p) => ids.has(p));
+  if (carried.length) {
+    const { error: payError } = await db()
+      .from("shared_bill_payments")
+      .insert(carried.map((person_id) => ({ bill_id: data.id, person_id })));
+    if (payError) console.error("createBill: carrying over payments failed", payError.message);
+  }
 
   // Housekeeping: drop bills past their 90 days. Failure here doesn't matter.
   void db().from("shared_bills").delete().lt("expires_at", new Date().toISOString()).then(() => undefined);

@@ -9,7 +9,7 @@ export class ShareError extends Error {
   }
 }
 
-async function call<T>(input: string, init?: RequestInit): Promise<T> {
+export async function call<T>(input: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(input, { ...init, cache: "no-store" });
@@ -39,8 +39,8 @@ const json = (body: unknown, headers: Record<string, string> = {}): RequestInit 
   body: JSON.stringify(body),
 });
 
-export function createShare(snapshot: Snapshot) {
-  return call<{ slug: string; editToken: string }>("/api/bills", json({ snapshot }));
+export function createShare(snapshot: Snapshot, paid: string[] = []) {
+  return call<{ slug: string; editToken: string }>("/api/bills", json({ snapshot, paid }));
 }
 
 export function updateShare(share: { slug: string; editToken: string }, snapshot: Snapshot) {
