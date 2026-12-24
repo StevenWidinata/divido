@@ -3,10 +3,10 @@ import { newId } from "./bill";
 export type Person = { id: string; name: string };
 
 /**
- * One color per person so their initials can be told apart on the receipt.
+ * One marker colour per person, so it is clear at a glance who had what.
  * Dark enough for white initials (4.5:1) and for use as ink on paper.
  */
-export const PERSON_COLORS = ["#b8352a", "#2c6650", "#34507a", "#8a5c10", "#7a3f6e", "#2b6670"];
+export const PERSON_COLORS = ["#cc2b1d", "#1d5fc4", "#0d7747", "#ac4f00", "#b02a80", "#0b6e80", "#6b41bd", "#4f5a55"];
 
 export function personColor(index: number) {
   return PERSON_COLORS[index % PERSON_COLORS.length];

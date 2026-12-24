@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Sofia_Sans, Sofia_Sans_Extra_Condensed } from "next/font/google";
 import "./globals.css";
 
-const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+const sofia = Sofia_Sans({ variable: "--font-sofia", subsets: ["latin"] });
+const sofiaNarrow = Sofia_Sans_Extra_Condensed({ variable: "--font-sofia-narrow", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Divido: foto struk, langsung dibagi",
@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0c0b",
+  themeColor: "#b4d3c8",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -20,7 +20,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="id" className={`${geist.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="id" className={`${sofia.variable} ${sofiaNarrow.variable} h-full antialiased`}>
       <body className="h-full">{children}</body>
     </html>
   );

@@ -65,6 +65,6 @@ Names, the transfer line and the last bill are kept in this browser only (localS
 
 ## Design
 
-The palette started from [margin-finance](https://uberdesigner.ai/t/margin-finance) on uberdesigner (free template): near-black green, warm white ink, one lime accent, Geist and Geist Mono. Surfaces are flat, with no glows or glass.
+The screen is the table after a meal. The page is the tosca of a warung tabletop (`table`), the bill is white receipt paper (`paper`), and each friend has their own marker colour (`PERSON_COLORS` in `src/lib/people.ts`), used wherever something is theirs. Turmeric (`sun`) marks the main action. Type is Sofia Sans, with its extra condensed cut for titles and totals because rupiah amounts are long.
 
 Below 768px every view is one column, with sheets that rise from the bottom. From 768px up there is a top bar, views use two columns, a drop zone replaces the camera button, and sheets become centred dialogs.

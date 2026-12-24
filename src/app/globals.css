@@ -1,87 +1,118 @@
 @import "tailwindcss";
 
 /*
-  Divido: flat near-black green surfaces, warm white ink the colour of receipt
-  paper, and lime as the one accent.
+  Divido: the table after a meal. The page is a tosca warung tabletop, the bill
+  is white receipt paper lying on it, and each friend has a marker colour (see
+  PERSON_COLORS) used wherever something is theirs. Turmeric is the one accent.
 */
 @theme {
-  --color-page: #040504;
-  --color-screen: #0a0c0b;
-  --color-surface: #141715;
-  --color-raised: #1a1e1b;
-  --color-ink: #f3f2e9;
-  --color-lime: #e3f35a;
-  --color-warn: #f2a65a;
+  --color-table: #b4d3c8;
+  --color-paper: #ffffff;
+  --color-ink: #16211d;
+  --color-ink-soft: #2c3b35;
+  --color-sun: #f7c846;
+  --color-warn: #96330a;
+  --color-done: #0b5a41;
 
-  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-sans: var(--font-sofia), ui-sans-serif, system-ui, sans-serif;
+  --font-narrow: var(--font-sofia-narrow), var(--font-sofia), ui-sans-serif, sans-serif;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root {
-  --well: rgba(0, 0, 0, 0.28);
-  --on-lime-60: rgba(10, 12, 11, 0.6);
-  --on-lime-08: rgba(10, 12, 11, 0.08);
-  --on-lime-18: rgba(10, 12, 11, 0.18);
+  --well: rgb(22 33 29 / 0.07);
+  --on-sun-60: rgb(22 33 29 / 0.75);
+  --on-sun-08: rgb(22 33 29 / 0.08);
+  --on-sun-18: rgb(22 33 29 / 0.3);
 }
 
 html {
-  background: var(--color-page);
+  background: var(--color-table);
   color: var(--color-ink);
   -webkit-tap-highlight-color: transparent;
 }
 body {
   font-family: var(--font-sans);
+  /* prices line up in columns on every screen */
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
-  background: var(--color-lime);
-  color: var(--color-screen);
+  background: var(--color-sun);
+  color: var(--color-ink);
 }
 @layer base {
   :focus-visible {
-    outline: 2px solid var(--color-lime);
+    outline: 2px solid var(--color-ink);
     outline-offset: 2px;
-  }
-  .lime :focus-visible {
-    outline-color: var(--color-screen);
   }
 }
 
 @layer components {
-  /* panel: one step up from the ground, with a hairline */
+  /* a sheet of paper on the table */
   .gls {
-    background-color: var(--color-surface);
-    box-shadow: inset 0 0 0 1px rgb(243 242 233 / 0.08);
+    background-color: var(--color-paper);
   }
   button.gls:hover {
-    background-color: var(--color-raised);
+    background-color: #f1f5f3;
   }
-  /* the sample receipt: paper with a torn bottom edge */
+  /* the receipt: paper with a torn bottom edge, and a contact shadow outside the mask */
+  .receipt {
+    filter: drop-shadow(0 1px 1px rgb(22 33 29 / 0.16)) drop-shadow(0 10px 16px rgb(22 33 29 / 0.1));
+  }
   .paper {
-    background: var(--color-ink);
-    color: var(--color-screen);
-    border-radius: 4px 4px 0 0;
-    padding-bottom: 12px;
+    background: var(--color-paper);
+    border-radius: 3px 3px 0 0;
+    padding-bottom: 6px;
     mask:
       linear-gradient(#000 0 0) top / 100% calc(100% - 6px) no-repeat,
       conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) bottom / 12px 6px repeat-x;
   }
-  .lime {
-    background: var(--color-lime);
-    color: var(--color-screen);
+  /* a pass of someone's marker over a line; set --pen to their colour */
+  .marked {
+    position: relative;
+    isolation: isolate;
+  }
+  .marked::before {
+    content: "";
+    position: absolute;
+    inset: 1px -8px;
+    z-index: -1;
+    border-radius: 3px 9px 4px 11px / 9px 4px 11px 3px;
+    background: color-mix(in srgb, var(--pen) 20%, transparent);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 320ms var(--ease-out);
+  }
+  .marked[data-on="true"]::before {
+    transform: none;
+  }
+  .sun {
+    background: var(--color-sun);
+    color: var(--color-ink);
+  }
+  /* screen title */
+  .title {
+    font-family: var(--font-narrow);
+    font-size: 34px;
+    line-height: 38px;
+    font-weight: 700;
+  }
+  /* the one big amount on a screen; narrow, because rupiah totals are long */
+  .figure {
+    font-family: var(--font-narrow);
+    font-size: 64px;
+    line-height: 64px;
+    font-weight: 700;
+    font-variant-numeric: proportional-nums;
   }
   /* label above a group */
   .cap {
-    font-size: 14px;
+    font-size: 16px;
     line-height: 20px;
-    font-weight: 500;
-    color: rgb(243 242 233 / 0.65);
-  }
-  .lime .cap {
-    color: rgb(10 12 11 / 0.65);
+    font-weight: 600;
   }
   /* round 44px icon button */
   .cb {
@@ -102,55 +133,36 @@ body {
   .tabular {
     font-variant-numeric: tabular-nums;
   }
-  /* person mark: initials in a circle */
+  /* person mark: initial on their marker colour */
   .mk {
     display: grid;
     place-items: center;
     flex: none;
     border-radius: 999px;
-    font-weight: 500;
-  }
-  .mk-0 {
-    background: var(--color-lime);
-    color: var(--color-screen);
-  }
-  .mk-1 {
-    background: var(--color-ink);
-    color: var(--color-screen);
+    font-weight: 600;
+    line-height: 1;
   }
   .mk-2 {
-    background: rgb(243 242 233 / 0.12);
+    background: rgb(22 33 29 / 0.08);
     color: var(--color-ink);
   }
   .field {
     height: 48px;
     width: 100%;
-    border-radius: 12px;
-    padding: 0 16px;
-    font-size: 16px;
+    border-radius: 8px;
+    padding: 0 14px;
+    font-size: 17px;
     color: var(--color-ink);
-    background: var(--well);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-    font-variant-numeric: tabular-nums;
+    background: var(--color-paper);
+    box-shadow: inset 0 0 0 1px rgb(22 33 29 / 0.45);
   }
   .field::placeholder {
-    color: rgb(243 242 233 / 0.35);
+    color: rgb(22 33 29 / 0.66);
   }
   .field:focus,
   .field:focus-visible {
     outline: none;
-    box-shadow: inset 0 0 0 1.5px var(--color-lime);
-  }
-  .lime .field {
-    background: var(--on-lime-08);
-    color: var(--color-screen);
-    box-shadow: inset 0 0 0 1px var(--on-lime-18);
-  }
-  .lime .field::placeholder {
-    color: rgb(10 12 11 / 0.45);
-  }
-  .lime .field:focus {
-    box-shadow: inset 0 0 0 1.5px var(--color-screen);
+    box-shadow: inset 0 0 0 2px var(--color-ink);
   }
 }
 
@@ -174,7 +186,7 @@ body {
   animation: roll-in 0.48s var(--ease-out) both;
 }
 
-/* the lime scan line passing over the photo while it is read */
+/* the line passing over the photo while it is read */
 @keyframes scan {
   from {
     transform: translateY(0);
@@ -211,6 +223,7 @@ body {
     opacity: 0;
   }
   .gls,
+  .marked::before,
   .sheet-panel,
   .seg-pill {
     transition: none !important;

@@ -12,7 +12,7 @@ import { whatsappUrl } from "@/lib/share-text";
 
 function Label({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
   return (
-    <label htmlFor={htmlFor} className="mb-2 block text-[13px] text-ink/60">
+    <label htmlFor={htmlFor} className="mb-2 block text-[14px] text-ink/70">
       {children}
     </label>
   );
@@ -25,7 +25,7 @@ function Actions({ onRemove, removeLabel }: { onRemove?: () => void; removeLabel
         <button
           type="button"
           onClick={onRemove}
-          className="flex h-14 shrink-0 items-center gap-2 rounded-[14px] px-5 text-[15px] text-warn transition-colors duration-150 hover:bg-ink/5"
+          className="flex h-14 shrink-0 items-center gap-2 rounded-[10px] px-5 text-[16px] text-warn transition-colors duration-150 hover:bg-ink/5"
         >
           <Trash2 aria-hidden className="size-[18px]" strokeWidth={1.75} />
           {removeLabel ?? "Hapus"}
@@ -79,7 +79,7 @@ export function ItemForm({
           <Label htmlFor={`${id}t`}>Harga total baris</Label>
           <input
             id={`${id}t`}
-            className="field font-mono"
+            className="field"
             value={total}
             onChange={(e) => setTotal(e.target.value)}
             inputMode="numeric"
@@ -137,8 +137,8 @@ export function ChargeForm({
             aria-checked={kind === k}
             onClick={() => setKind(k)}
             className={cx(
-              "h-10 rounded-[12px] px-4 text-[14px] transition-colors duration-150",
-              kind === k ? "bg-ink text-screen" : "text-ink/80 shadow-[inset_0_0_0_1px_rgba(243,242,233,.14)]",
+              "h-10 rounded-[6px] px-4 text-[15px] transition-colors duration-150",
+              kind === k ? "bg-ink text-paper" : "text-ink/80 shadow-[inset_0_0_0_1px_rgba(22,33,29,.14)]",
             )}
           >
             {KIND_LABEL[k]}
@@ -161,7 +161,7 @@ export function ChargeForm({
           <Label htmlFor={`${id}v`}>{kind === "discount" ? "Potongan" : "Jumlah"}</Label>
           <input
             id={`${id}v`}
-            className="field font-mono"
+            className="field"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             inputMode="numeric"
@@ -172,8 +172,8 @@ export function ChargeForm({
         </div>
       </div>
       {kind === "rounding" && (
-        <label className="mt-4 flex items-center gap-3 text-[14px] text-ink/80">
-          <input type="checkbox" checked={negative} onChange={(e) => setNegative(e.target.checked)} className="size-5 accent-lime" />
+        <label className="mt-4 flex items-center gap-3 text-[15px] text-ink/80">
+          <input type="checkbox" checked={negative} onChange={(e) => setNegative(e.target.checked)} className="size-5 accent-sun" />
           Mengurangi tagihan
         </label>
       )}
@@ -205,14 +205,14 @@ export function TotalForm({
       <Label htmlFor={`${id}t`}>Total yang tertulis di struk</Label>
       <input
         id={`${id}t`}
-        className="field font-mono"
+        className="field"
         value={text}
         onChange={(e) => setText(e.target.value)}
         inputMode="numeric"
         autoComplete="off"
         autoFocus
       />
-      <p className="mt-3 text-[13px] leading-5 text-ink/60">
+      <p className="mt-3 text-[14px] leading-5 text-ink/70">
         Ini jumlah yang dibagi, karena ini yang dibayar ke kasir.
       </p>
       <Actions />
@@ -359,14 +359,14 @@ export function ShareForm({
 
   const chip = (active: boolean) =>
     cx(
-      "h-11 rounded-[22px] px-4 text-[14px] transition-colors duration-150",
-      active ? "bg-screen text-lime" : "text-screen shadow-[inset_0_0_0_1px_var(--on-lime-18)] hover:bg-screen/5",
+      "h-11 rounded-[22px] px-4 text-[15px] transition-colors duration-150",
+      active ? "bg-ink text-paper" : "text-ink shadow-[inset_0_0_0_1px_var(--on-sun-18)] hover:bg-ink/5",
     );
 
   return (
     <div>
-      <p className="mt-4 text-[56px] leading-[60px] font-light tracking-[-2.6px] tabular">{money(total, currency)}</p>
-      <p className="mt-1 text-[14px] leading-5 text-[var(--on-lime-60)]">{subtitle}</p>
+      <p className="mt-4 figure">{money(total, currency)}</p>
+      <p className="mt-1 text-[15px] leading-5 text-[var(--on-sun-60)]">{subtitle}</p>
 
       {people.length > 1 && (
         <>
@@ -422,22 +422,22 @@ export function ShareForm({
       />
 
       <p className="cap mt-5">Link untuk teman</p>
-      <div className="mt-2 flex min-h-14 items-center gap-3 rounded-[12px] px-4 shadow-[inset_0_0_0_1px_var(--on-lime-18)]">
+      <div className="mt-2 flex min-h-14 items-center gap-3 rounded-[8px] px-4 py-3 shadow-[inset_0_0_0_1px_var(--on-sun-18)]">
         <Link2 aria-hidden className="size-[18px] flex-none" strokeWidth={1.75} />
-        <span className="min-w-0 flex-1 text-[14px] leading-5">
+        <span className="min-w-0 flex-1 text-[15px] leading-5">
           {linkState === "ready" && link ? (
-            <span className="block truncate font-mono text-[13px]">{link.replace(/^https?:\/\//, "")}</span>
+            <span className="block truncate text-[14px]">{link.replace(/^https?:\/\//, "")}</span>
           ) : linkState === "error" ? (
-            <span className="block text-[var(--on-lime-60)]">{linkError ?? "Link gagal dibuat."}</span>
+            <span className="block text-[var(--on-sun-60)]">{linkError ?? "Link gagal dibuat."}</span>
           ) : (
-            <span className="block text-[var(--on-lime-60)]">Menyiapkan link…</span>
+            <span className="block text-[var(--on-sun-60)]">Menyiapkan link…</span>
           )}
-          <span className="block text-[12px] leading-4 text-[var(--on-lime-60)]">
+          <span className="block text-[14px] leading-5 text-[var(--on-sun-60)]">
             Teman buka link ini untuk lihat bagiannya dan tandai sudah transfer
           </span>
         </span>
         {linkState === "error" ? (
-          <button type="button" onClick={onRetryLink} className="h-9 flex-none rounded-[18px] bg-screen px-3 text-[13px] font-medium text-lime">
+          <button type="button" onClick={onRetryLink} className="h-9 flex-none rounded-[18px] bg-ink px-3 text-[14px] font-medium text-paper">
             Coba lagi
           </button>
         ) : (
@@ -445,7 +445,7 @@ export function ShareForm({
             type="button"
             onClick={copyLink}
             disabled={!link}
-            className="h-9 flex-none rounded-[18px] bg-[var(--on-lime-08)] px-3 text-[13px] font-medium disabled:opacity-40"
+            className="h-9 flex-none rounded-[18px] bg-[var(--on-sun-08)] px-3 text-[14px] font-medium disabled:opacity-40"
           >
             {done === "link" ? "Disalin" : "Salin"}
           </button>
@@ -453,7 +453,7 @@ export function ShareForm({
       </div>
 
       <div className="mt-6 flex flex-col gap-2">
-        <BigButton tone="screen" onClick={openWhatsApp} disabled={linkState === "creating"}>
+        <BigButton onClick={openWhatsApp} disabled={linkState === "creating"}>
           {done === "wa" ? (
             <>
               <Check aria-hidden className="size-[18px]" strokeWidth={2} />
@@ -469,7 +469,7 @@ export function ShareForm({
         <button
           type="button"
           onClick={copy}
-          className="flex h-12 items-center justify-center gap-2 rounded-[14px] text-[15px] font-medium text-screen transition-colors duration-150 hover:bg-screen/5"
+          className="flex h-12 items-center justify-center gap-2 rounded-[10px] text-[16px] font-medium text-ink transition-colors duration-150 hover:bg-ink/5"
         >
           {done === "copy" ? (
             <>

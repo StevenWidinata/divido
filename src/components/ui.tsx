@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { initial } from "@/lib/people";
+import { initial, personColor } from "@/lib/people";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -12,8 +12,8 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
  */
 export function Shell({ brand, nav, children }: { brand: React.ReactNode; nav?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 flex flex-col bg-screen">
-      <header className="hidden h-16 flex-none border-b border-ink/8 md:block">
+    <div className="fixed inset-0 flex flex-col bg-table">
+      <header className="hidden h-16 flex-none md:block">
         <div className="mx-auto flex h-full max-w-[1200px] items-center justify-between px-8">
           {brand}
           {nav && <nav className="flex items-center gap-2">{nav}</nav>}
@@ -26,9 +26,9 @@ export function Shell({ brand, nav, children }: { brand: React.ReactNode; nav?: 
 
 /** Width and padding shared by every view. */
 export const PAGE =
-  "mx-auto w-full max-w-[560px] px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))] md:max-w-[1200px] md:px-8 md:pt-10 md:pb-16";
+  "mx-auto w-full max-w-[560px] px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))] md:max-w-[1200px] md:px-8 md:pt-8 md:pb-16";
 
-export const BRAND = "-mx-2 rounded-lg px-2 py-1 text-[20px] leading-7 font-medium tracking-[-0.4px]";
+export const BRAND = "-mx-2 rounded-lg px-2 py-1 font-narrow text-[28px] leading-8 font-bold";
 
 /** A number whose characters roll up and out, and the new ones roll in. */
 export function Rolling({ text, className }: { text: string; className?: string }) {
@@ -61,7 +61,7 @@ export function Rolling({ text, className }: { text: string; className?: string 
   );
 }
 
-/** Two or three options with a cream pill that slides to the chosen one. */
+/** Two or three options with a dark pill that slides to the chosen one. */
 export function Segment<T extends string>({
   options,
   value,
@@ -81,7 +81,7 @@ export function Segment<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="relative flex h-11 rounded-[12px] p-1 shadow-[inset_0_0_0_1px_rgba(255,255,255,.05)] [background:var(--well)]"
+      className="relative flex h-11 rounded-[6px] p-1 [background:var(--well)]"
     >
       <div
         aria-hidden
@@ -99,8 +99,8 @@ export function Segment<T extends string>({
           aria-checked={o.value === value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "relative z-[1] flex-1 rounded-lg text-[14px] transition-colors duration-200",
-            o.value === value ? "font-medium text-screen" : "text-ink/55 hover:text-ink/80",
+            "relative z-[1] flex-1 rounded-lg text-[15px] transition-colors duration-200",
+            o.value === value ? "font-medium text-paper" : "text-ink/70 hover:text-ink/80",
           )}
         >
           {o.label}
@@ -119,14 +119,19 @@ export function Mark({
   name: string;
   index: number;
   size?: number;
-  /** on a cream surface: dark mark, light initial */
+  /** on a dark surface: white mark, dark initial */
   inverted?: boolean;
 }) {
   return (
     <span
       aria-hidden
-      className={cx("mk", inverted ? "bg-screen text-ink" : `mk-${index % 3}`)}
-      style={{ width: size, height: size, fontSize: size >= 36 ? 14 : 11 }}
+      className={cx("mk", inverted ? "bg-paper text-ink" : "text-paper")}
+      style={{
+        width: size,
+        height: size,
+        fontSize: size >= 36 ? 16 : 13,
+        backgroundColor: inverted ? undefined : personColor(index),
+      }}
     >
       {initial(name)}
     </span>
@@ -144,7 +149,7 @@ export function Sheet({
   open: boolean;
   onClose: () => void;
   title: string;
-  tone?: "glass" | "lime";
+  tone?: "glass" | "sun";
   children: React.ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -171,7 +176,7 @@ export function Sheet({
       <div
         aria-hidden
         onClick={onClose}
-        className={cx("absolute inset-0 bg-black/55 transition-opacity duration-300", open ? "opacity-100" : "opacity-0")}
+        className={cx("absolute inset-0 bg-ink/55 transition-opacity duration-300", open ? "opacity-100" : "opacity-0")}
       />
       <div
         ref={panelRef}
@@ -179,14 +184,14 @@ export function Sheet({
         aria-modal="true"
         aria-label={title}
         className={cx(
-          "sheet-panel absolute inset-x-2 bottom-2 mx-auto max-h-[calc(100%_-_72px)] max-w-[560px] overflow-y-auto overscroll-contain rounded-[24px] px-5 pt-3 pb-5 transition-[transform,opacity] duration-300 md:relative md:inset-auto md:mx-0 md:max-h-full md:w-full md:max-w-[480px] md:rounded-[20px] md:p-6 ease-[cubic-bezier(.22,1,.36,1)]",
-          tone === "lime" ? "lime" : "bg-raised shadow-[inset_0_0_0_1px_rgba(243,242,233,.1)]",
+          "sheet-panel absolute inset-x-2 bottom-2 mx-auto max-h-[calc(100%_-_72px)] max-w-[560px] overflow-y-auto overscroll-contain rounded-[16px] px-5 pt-3 pb-5 transition-[transform,opacity] duration-300 md:relative md:inset-auto md:mx-0 md:max-h-full md:w-full md:max-w-[480px] md:rounded-[12px] md:p-6 ease-[cubic-bezier(.22,1,.36,1)]",
+          tone === "sun" ? "sun" : "bg-paper",
           open ? "translate-y-0" : "translate-y-[calc(100%_+_16px)] md:translate-y-2 md:opacity-0",
         )}
       >
         <div
           aria-hidden
-          className={cx("mx-auto h-1 w-9 rounded-full md:hidden", tone === "lime" ? "bg-screen/20" : "bg-ink/20")}
+          className={cx("mx-auto h-1 w-9 rounded-full md:hidden", tone === "sun" ? "bg-ink/20" : "bg-ink/20")}
         />
         <div className="mt-4 flex items-center justify-between md:mt-0">
           <h2 className="text-[18px] leading-6 font-medium">{title}</h2>
@@ -197,7 +202,7 @@ export function Sheet({
             aria-label="Tutup"
             className={cx(
               "grid size-8 place-items-center rounded-full",
-              tone === "lime" ? "bg-screen/8 text-screen" : "bg-ink/10 text-ink",
+              tone === "sun" ? "bg-ink/8 text-ink" : "bg-ink/10 text-ink",
             )}
           >
             <X aria-hidden className="size-4" strokeWidth={1.75} />
@@ -209,18 +214,16 @@ export function Sheet({
   );
 }
 
-/** The cream primary button, or dark on a lime sheet. */
+/** The primary button. */
 export function BigButton({
   children,
   onClick,
   type = "button",
-  tone = "ink",
-  disabled,
+    disabled,
 }: {
   children: React.ReactNode;
   onClick?: () => void;
   type?: "button" | "submit";
-  tone?: "ink" | "screen";
   disabled?: boolean;
 }) {
   return (
@@ -229,8 +232,8 @@ export function BigButton({
       onClick={onClick}
       disabled={disabled}
       className={cx(
-        "flex h-14 w-full items-center justify-center gap-2 rounded-[14px] text-[16px] font-medium transition-[transform,opacity,background-color] duration-150 active:scale-[0.98] disabled:opacity-40",
-        tone === "ink" ? "bg-ink text-screen enabled:hover:bg-white" : "bg-screen text-lime",
+        "flex h-14 w-full items-center justify-center gap-2 rounded-[10px] text-[17px] font-medium transition-[transform,opacity,background-color] duration-150 active:scale-[0.98] disabled:opacity-40",
+        "bg-ink text-paper enabled:hover:bg-ink-soft",
       )}
     >
       {children}
