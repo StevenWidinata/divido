@@ -89,6 +89,23 @@ body {
   .marked[data-on="true"]::before {
     transform: none;
   }
+  /* rubber stamp */
+  .stamp {
+    display: inline-block;
+    flex: none;
+    padding: 2px 10px 0;
+    border: 3px solid currentColor;
+    border-radius: 6px;
+    color: var(--color-done);
+    font-family: var(--font-narrow);
+    font-size: 28px;
+    line-height: 32px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    transform: rotate(-8deg);
+    animation: stamp 260ms cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
   .sun {
     background: var(--color-sun);
     color: var(--color-ink);
@@ -199,6 +216,13 @@ body {
   animation: scan 1.6s var(--ease-out) infinite alternate;
 }
 
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-14deg) scale(1.7);
+  }
+}
+
 @keyframes rise {
   from {
     opacity: 0;
@@ -215,6 +239,7 @@ body {
     opacity: 0;
   }
   .roll-in,
+  .stamp,
   .rise {
     animation: none;
   }

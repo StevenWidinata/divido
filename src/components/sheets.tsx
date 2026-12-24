@@ -1,11 +1,11 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Check, Copy, Link2, MessageCircle, Trash2 } from "lucide-react";
-import { BigButton, cx } from "./ui";
-import { amount, money, parseAmount } from "@/lib/money";
+import { Check, ChevronDown, Copy, Link2, MessageCircle, Trash2 } from "lucide-react";
+import { BigButton, Segment, cx } from "./ui";
+import { amount, parseAmount } from "@/lib/money";
 import type { BillCharge, BillItem } from "@/lib/bill";
-import type { Person } from "@/lib/people";
+import { personColor, type Person } from "@/lib/people";
 import type { RoundTo } from "@/lib/split";
 import { isWholeUnit } from "@/lib/receipt";
 import { whatsappUrl } from "@/lib/share-text";
@@ -294,9 +294,7 @@ const ROUND_OPTIONS: { value: RoundTo; label: string }[] = [
 ];
 
 export function ShareForm({
-  total,
   currency,
-  subtitle,
   people,
   payerId,
   roundTo,
@@ -310,9 +308,7 @@ export function ShareForm({
   linkError,
   onRetryLink,
 }: {
-  total: number;
   currency: string;
-  subtitle: string;
   people: Person[];
   payerId: string | null;
   roundTo: RoundTo;
@@ -327,166 +323,142 @@ export function ShareForm({
   onRetryLink: () => void;
 }) {
   const id = useId();
-  const [done, setDone] = useState<"wa" | "copy" | "link" | null>(null);
+  const [done, setDone] = useState<"wa" | "text" | "link" | "blocked" | null>(null);
+  const payer = people.find((p) => p.id === payerId);
 
-  const copyLink = async () => {
-    if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-      flash("link");
-    } catch {
-      setDone(null);
-    }
-  };
-
-  const flash = (k: "wa" | "copy" | "link") => {
+  const flash = (k: "wa" | "text" | "link" | "blocked") => {
     setDone(k);
     setTimeout(() => setDone((d) => (d === k ? null : d)), 2400);
   };
-
   const openWhatsApp = () => {
     window.open(whatsappUrl(getText()), "_blank", "noopener");
     flash("wa");
   };
-  const copy = async () => {
+  const copy = async (k: "text" | "link", value: string) => {
     try {
-      await navigator.clipboard.writeText(getText());
-      flash("copy");
+      await navigator.clipboard.writeText(value);
+      flash(k);
     } catch {
-      setDone(null);
+      flash("blocked");
     }
   };
 
-  const chip = (active: boolean) =>
-    cx(
-      "h-11 rounded-[22px] px-4 text-[15px] transition-colors duration-150",
-      active ? "bg-ink text-paper" : "text-ink shadow-[inset_0_0_0_1px_var(--on-sun-18)] hover:bg-ink/5",
-    );
+  const secondary =
+    "flex h-12 items-center justify-center gap-2 rounded-[10px] text-[16px] font-medium transition-colors duration-150 enabled:hover:bg-ink/8 disabled:opacity-50";
 
   return (
     <div>
-      <p className="mt-4 figure">{money(total, currency)}</p>
-      <p className="mt-1 text-[15px] leading-5 text-[var(--on-sun-60)]">{subtitle}</p>
-
       {people.length > 1 && (
         <>
-          <p className="cap mt-6">Dibayar ke kasir oleh</p>
-          <div role="radiogroup" aria-label="Dibayar ke kasir oleh" className="mt-2 flex flex-wrap gap-2">
-            {people.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="radio"
-                aria-checked={payerId === p.id}
-                onClick={() => onPayer(p.id)}
-                className={chip(payerId === p.id)}
-              >
-                {p.name}
-              </button>
-            ))}
+          <p id={`${id}p`} className="cap mt-3">
+            Siapa yang bayar ke kasir?
+          </p>
+          <div role="radiogroup" aria-labelledby={`${id}p`} className="mt-3 flex flex-wrap gap-2">
+            {people.map((p, i) => {
+              const on = payerId === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => onPayer(p.id)}
+                  className={cx(
+                    "h-11 max-w-full truncate rounded-[8px] px-4 text-[16px] font-medium transition-colors duration-150",
+                    on ? "text-paper" : "bg-ink/5 hover:bg-ink/8",
+                  )}
+                  style={on ? { backgroundColor: personColor(i) } : { color: personColor(i) }}
+                >
+                  {p.name}
+                </button>
+              );
+            })}
           </div>
         </>
       )}
 
-      {isWholeUnit(currency) && people.length > 1 && (
-        <>
-          <p className="cap mt-5">Bulatkan per orang ke atas</p>
-          <div role="radiogroup" aria-label="Pembulatan per orang" className="mt-2 flex flex-wrap gap-2">
-            {ROUND_OPTIONS.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={roundTo === o.value}
-                onClick={() => onRound(o.value)}
-                className={chip(roundTo === o.value)}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      <label htmlFor={`${id}tr`} className="cap mt-5 block">
-        Rekening atau e-wallet (opsional)
+      <label htmlFor={`${id}tr`} className="cap mt-6 block">
+        Transfer ke mana?
       </label>
       <input
         id={`${id}tr`}
-        className="field mt-2"
+        className="field mt-3"
         value={transferInfo}
         onChange={(e) => onTransfer(e.target.value)}
-        placeholder="BCA 1234567890 a.n. Raka"
+        placeholder={`BCA 1234567890 a.n. ${payer?.name ?? "Raka"}`}
+        aria-describedby={`${id}trh`}
         autoComplete="off"
         maxLength={80}
       />
+      <p id={`${id}trh`} className="mt-2 text-[15px] leading-5 text-ink/70">
+        Rekening atau e-wallet. Boleh dikosongkan.
+      </p>
 
-      <p className="cap mt-5">Link untuk teman</p>
-      <div className="mt-2 flex min-h-14 items-center gap-3 rounded-[8px] px-4 py-3 shadow-[inset_0_0_0_1px_var(--on-sun-18)]">
-        <Link2 aria-hidden className="size-[18px] flex-none" strokeWidth={1.75} />
-        <span className="min-w-0 flex-1 text-[15px] leading-5">
-          {linkState === "ready" && link ? (
-            <span className="block truncate text-[14px]">{link.replace(/^https?:\/\//, "")}</span>
-          ) : linkState === "error" ? (
-            <span className="block text-[var(--on-sun-60)]">{linkError ?? "Link gagal dibuat."}</span>
-          ) : (
-            <span className="block text-[var(--on-sun-60)]">Menyiapkan link…</span>
-          )}
-          <span className="block text-[14px] leading-5 text-[var(--on-sun-60)]">
-            Teman buka link ini untuk lihat bagiannya dan tandai sudah transfer
-          </span>
-        </span>
-        {linkState === "error" ? (
-          <button type="button" onClick={onRetryLink} className="h-9 flex-none rounded-[18px] bg-ink px-3 text-[14px] font-medium text-paper">
-            Coba lagi
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={copyLink}
-            disabled={!link}
-            className="h-9 flex-none rounded-[18px] bg-[var(--on-sun-08)] px-3 text-[14px] font-medium disabled:opacity-40"
-          >
-            {done === "link" ? "Disalin" : "Salin"}
-          </button>
+      {isWholeUnit(currency) && people.length > 1 && (
+        <>
+          <p className="cap mt-6 mb-3">Bulatkan bagian tiap orang ke atas</p>
+          <Segment
+            label="Bulatkan bagian tiap orang ke atas"
+            value={String(roundTo)}
+            onChange={(v) => onRound(Number(v) as RoundTo)}
+            options={ROUND_OPTIONS.map((o) => ({ value: String(o.value), label: o.label }))}
+          />
+        </>
+      )}
+
+      <details className="group mt-4">
+        <summary className="flex h-11 cursor-pointer list-none items-center justify-between text-[16px] font-medium [&::-webkit-details-marker]:hidden">
+          Lihat pesannya
+          <ChevronDown aria-hidden className="size-5 transition-transform duration-150 group-open:rotate-180" strokeWidth={1.75} />
+        </summary>
+        <p className="mt-1 rounded-[8px] bg-ink/5 px-4 py-3 text-[15px] leading-[22px] break-words whitespace-pre-wrap">
+          {getText().replaceAll("*", "")}
+        </p>
+      </details>
+
+      <div className="sticky -bottom-5 -mx-5 bg-paper px-5 pt-3 pb-3 md:-bottom-6 md:-mx-6 md:px-6">
+        {linkState === "error" && (
+          <div role="alert" className="mb-3 flex items-center justify-between gap-3 text-[15px] leading-5 text-warn">
+            <span>{linkError ?? "Link gagal dibuat."} Pesan tetap bisa dikirim tanpa link.</span>
+            <button type="button" onClick={onRetryLink} className="h-11 flex-none px-2 font-medium underline underline-offset-4">
+              Coba lagi
+            </button>
+          </div>
         )}
-      </div>
-
-      <div className="mt-6 flex flex-col gap-2">
         <BigButton onClick={openWhatsApp} disabled={linkState === "creating"}>
-          {done === "wa" ? (
-            <>
-              <Check aria-hidden className="size-[18px]" strokeWidth={2} />
-              Dibuka di WhatsApp
-            </>
-          ) : (
-            <>
-              <MessageCircle aria-hidden className="size-[18px]" strokeWidth={1.75} />
-              Kirim ke WhatsApp
-            </>
-          )}
+          <MessageCircle aria-hidden className="size-5" strokeWidth={1.75} />
+          {linkState === "creating" ? "Menyiapkan link" : done === "wa" ? "Dibuka di WhatsApp" : "Kirim ke WhatsApp"}
         </BigButton>
-        <button
-          type="button"
-          onClick={copy}
-          className="flex h-12 items-center justify-center gap-2 rounded-[10px] text-[16px] font-medium text-ink transition-colors duration-150 hover:bg-ink/5"
-        >
-          {done === "copy" ? (
-            <>
-              <Check aria-hidden className="size-4" strokeWidth={2} />
-              Teks disalin
-            </>
-          ) : (
-            <>
-              <Copy aria-hidden className="size-4" strokeWidth={1.75} />
-              Salin teks
-            </>
-          )}
-        </button>
+        <div className="mt-1 grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => link && copy("link", link)} disabled={!link} className={secondary}>
+            {done === "link" ? (
+              <Check aria-hidden className="size-[18px]" strokeWidth={2} />
+            ) : (
+              <Link2 aria-hidden className="size-[18px]" strokeWidth={1.75} />
+            )}
+            {done === "link" ? "Link disalin" : "Salin link"}
+          </button>
+          <button type="button" onClick={() => copy("text", getText())} className={secondary}>
+            {done === "text" ? (
+              <Check aria-hidden className="size-[18px]" strokeWidth={2} />
+            ) : (
+              <Copy aria-hidden className="size-[18px]" strokeWidth={1.75} />
+            )}
+            {done === "text" ? "Pesan disalin" : "Salin pesan"}
+          </button>
+        </div>
+        <p aria-live="polite" className={done === "blocked" ? "text-center text-[15px] leading-5 text-warn" : "sr-only"}>
+          {done === "text"
+            ? "Pesan disalin"
+            : done === "link"
+              ? "Link disalin"
+              : done === "wa"
+                ? "WhatsApp dibuka"
+                : done === "blocked"
+                  ? "Browser menolak menyalin. Salin manual dari Lihat pesannya."
+                  : ""}
+        </p>
       </div>
-      <span aria-live="polite" className="sr-only">
-        {done === "copy" ? "Teks disalin" : done === "link" ? "Link disalin" : done === "wa" ? "WhatsApp dibuka" : ""}
-      </span>
     </div>
   );
 }

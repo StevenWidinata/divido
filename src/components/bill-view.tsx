@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Camera, Check, ChevronLeft, Pencil, Plus, Send } from "lucide-react";
-import { BigButton, Mark, PAGE, Rolling, Segment, Sheet, cx } from "./ui";
+import { BigButton, Mark, PAGE, PaidLine, Rolling, Segment, Sheet, Stamp, cx } from "./ui";
 import { ChargeForm, ItemForm, MerchantForm, PersonForm, ShareForm, TotalForm } from "./sheets";
 import { billTotals, newId, type Bill } from "@/lib/bill";
 import { amount, money } from "@/lib/money";
@@ -336,6 +336,7 @@ export function BillView({
                       className="-mx-2 flex h-14 w-[calc(100%_+_16px)] items-center justify-between rounded-[6px] px-2 transition-colors duration-150 hover:bg-ink/5"
                     >
                       <span className="text-[18px] font-semibold">Total</span>
+                      {debtors.length > 0 && paidCount === debtors.length && <Stamp />}
                       <span className="font-narrow text-[34px] leading-9 font-bold [font-variant-numeric:proportional-nums]">
                         {money(totals.payable, cur)}
                       </span>
@@ -477,11 +478,9 @@ export function BillView({
           })()}
       </Sheet>
 
-      <Sheet open={shareOpen} onClose={closeShare} title="Kirim tagihan" tone="sun">
+      <Sheet open={shareOpen} onClose={closeShare} title="Kirim tagihan">
         <ShareForm
-          total={split.payable}
           currency={cur}
-          subtitle={`${people.length} orang${bill.merchant ? `, ${bill.merchant}` : ""}`}
           people={people}
           payerId={payerId}
           roundTo={roundTo}
@@ -678,68 +677,6 @@ function AddLine({ onClick, children }: { onClick: () => void; children: React.R
       <Plus aria-hidden className="size-4" strokeWidth={1.75} />
       {children}
     </button>
-  );
-}
-
-function PaidLine({
-  name,
-  index,
-  value,
-  isPayer,
-  paid,
-  onToggle,
-}: {
-  name: string;
-  index: number;
-  value: string;
-  isPayer: boolean;
-  paid: boolean;
-  onToggle: () => void;
-}) {
-  const body = (
-    <>
-      <Mark name={name} index={index} size={32} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[17px] leading-[22px] font-medium">{name}</span>
-        {(isPayer || paid) && (
-          <span className={cx("block text-[15px] leading-5", isPayer ? "text-ink/70" : "text-done")}>
-            {isPayer ? "Bayar ke kasir" : "Sudah transfer"}
-          </span>
-        )}
-      </span>
-      <span className="flex-none text-[17px]">{value}</span>
-    </>
-  );
-  if (isPayer) {
-    return (
-      <li className="flex min-h-16 items-center gap-3 py-2">
-        {body}
-        <span aria-hidden className="size-6 flex-none" />
-      </li>
-    );
-  }
-  return (
-    <li>
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={paid}
-        aria-label={`${name}, ${value}, sudah transfer`}
-        onClick={onToggle}
-        className="flex min-h-16 w-full items-center gap-3 py-2 text-left"
-      >
-        {body}
-        <span
-          aria-hidden
-          className={cx(
-            "grid size-6 flex-none place-items-center rounded-[6px] transition-colors duration-150",
-            paid ? "bg-done text-paper" : "shadow-[inset_0_0_0_1.5px_rgba(22,33,29,.5)]",
-          )}
-        >
-          {paid && <Check className="size-4" strokeWidth={2.5} />}
-        </span>
-      </button>
-    </li>
   );
 }
 

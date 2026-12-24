@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { initial, personColor } from "@/lib/people";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -143,13 +143,11 @@ export function Sheet({
   open,
   onClose,
   title,
-  tone = "glass",
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
-  tone?: "glass" | "sun";
   children: React.ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -184,28 +182,25 @@ export function Sheet({
         aria-modal="true"
         aria-label={title}
         className={cx(
-          "sheet-panel absolute inset-x-2 bottom-2 mx-auto max-h-[calc(100%_-_72px)] max-w-[560px] overflow-y-auto overscroll-contain rounded-[16px] px-5 pt-3 pb-5 transition-[transform,opacity] duration-300 md:relative md:inset-auto md:mx-0 md:max-h-full md:w-full md:max-w-[480px] md:rounded-[12px] md:p-6 ease-[cubic-bezier(.22,1,.36,1)]",
-          tone === "sun" ? "sun" : "bg-paper",
+          "sheet-panel scroll-pb-40 absolute inset-x-2 bottom-2 mx-auto max-h-[calc(100%_-_72px)] max-w-[560px] overflow-y-auto overscroll-contain rounded-[16px] px-5 pt-3 pb-5 transition-[transform,opacity] duration-300 md:relative md:inset-auto md:mx-0 md:max-h-full md:w-full md:max-w-[480px] md:rounded-[12px] md:p-6 ease-[cubic-bezier(.22,1,.36,1)]",
+          "bg-paper",
           open ? "translate-y-0" : "translate-y-[calc(100%_+_16px)] md:translate-y-2 md:opacity-0",
         )}
       >
         <div
           aria-hidden
-          className={cx("mx-auto h-1 w-9 rounded-full md:hidden", tone === "sun" ? "bg-ink/20" : "bg-ink/20")}
+          className="mx-auto h-1 w-9 rounded-full bg-ink/20 md:hidden"
         />
-        <div className="mt-4 flex items-center justify-between md:mt-0">
-          <h2 className="text-[18px] leading-6 font-medium">{title}</h2>
+        <div className="mt-2 flex items-center justify-between md:mt-0">
+          <h2 className="title !text-[28px] !leading-8">{title}</h2>
           <button
             type="button"
             data-close
             onClick={onClose}
             aria-label="Tutup"
-            className={cx(
-              "grid size-8 place-items-center rounded-full",
-              tone === "sun" ? "bg-ink/8 text-ink" : "bg-ink/10 text-ink",
-            )}
+            className="-mr-2 grid size-11 place-items-center rounded-full transition-colors duration-150 hover:bg-ink/8"
           >
-            <X aria-hidden className="size-4" strokeWidth={1.75} />
+            <X aria-hidden className="size-5" strokeWidth={1.75} />
           </button>
         </div>
         {children}
@@ -232,11 +227,91 @@ export function BigButton({
       onClick={onClick}
       disabled={disabled}
       className={cx(
-        "flex h-14 w-full items-center justify-center gap-2 rounded-[10px] text-[17px] font-medium transition-[transform,opacity,background-color] duration-150 active:scale-[0.98] disabled:opacity-40",
-        "bg-ink text-paper enabled:hover:bg-ink-soft",
+        "flex h-14 w-full items-center justify-center gap-2 rounded-[10px] text-[18px] font-semibold transition-[transform,opacity,background-color] duration-150 active:scale-[0.98] disabled:opacity-40",
+        "sun enabled:hover:bg-[#ffd55c]",
       )}
     >
       {children}
     </button>
+  );
+}
+
+/** The rubber stamp on a paid bill. It lands once, when it first appears. */
+export function Stamp({ className }: { className?: string }) {
+  return (
+    <span className={cx("stamp", className)}>
+      Lunas
+    </span>
+  );
+}
+
+/** One person in the list of who has transferred; a checkbox when it can be ticked here. */
+export function PaidLine({
+  name,
+  index,
+  value,
+  isPayer,
+  paid,
+  me,
+  disabled,
+  onToggle,
+}: {
+  name: string;
+  index: number;
+  value: string;
+  isPayer: boolean;
+  paid: boolean;
+  me?: boolean;
+  disabled?: boolean;
+  onToggle?: () => void;
+}) {
+  const canTick = !isPayer && !!onToggle;
+  const status = isPayer ? "Bayar ke kasir" : paid ? "Sudah transfer" : canTick ? null : "Belum transfer";
+  const body = (
+    <>
+      <Mark name={name} index={index} size={32} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[17px] leading-[22px] font-medium">
+          {name}
+          {me && <span className="font-normal text-ink/70"> (kamu)</span>}
+        </span>
+        {status && (
+          <span className={cx("block text-[15px] leading-5", paid && !isPayer ? "text-done" : "text-ink/70")}>{status}</span>
+        )}
+      </span>
+      <span className="flex-none text-[17px]">{value}</span>
+    </>
+  );
+  if (!canTick) {
+    return (
+      <li className="flex min-h-16 items-center gap-3 py-2">
+        {body}
+        {onToggle && <span aria-hidden className="size-6 flex-none" />}
+      </li>
+    );
+  }
+  return (
+    <li>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={paid}
+        aria-label={`${name}, ${value}, sudah transfer`}
+        disabled={disabled}
+        onClick={onToggle}
+        className="flex min-h-16 w-full items-center gap-3 py-2 text-left"
+      >
+        {body}
+        <span
+          aria-hidden
+          className={cx(
+            "grid size-6 flex-none place-items-center rounded-[6px] transition-colors duration-150",
+            paid ? "bg-done text-paper" : "shadow-[inset_0_0_0_1.5px_rgba(22,33,29,.5)]",
+          )}
+        >
+          {paid && <Check className="size-4" strokeWidth={2.5} />}
+        </span>
+      </button>
+    </li>
   );
 }

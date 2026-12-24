@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, Copy, Landmark, RotateCcw } from "lucide-react";
-import { BRAND, BigButton, Mark, PAGE, Rolling, Shell, cx } from "./ui";
+import { AlertTriangle, Check, Copy } from "lucide-react";
+import { BRAND, BigButton, Mark, PAGE, PaidLine, Rolling, Shell, Stamp, cx } from "./ui";
 import { amount, money } from "@/lib/money";
+import { personColor } from "@/lib/people";
 import type { SharedBill } from "@/lib/shared";
 import { ShareError, fetchShared, markPaid } from "@/lib/shared-client";
 
@@ -29,12 +30,15 @@ function Page({ children }: { children: React.ReactNode }) {
 export function FriendLoading() {
   return (
     <Page>
-      <div role="status" aria-live="polite" className="max-w-[560px]">
-        <p className="cap">Membuka tagihan</p>
-        <div className="mt-2 h-8 w-48 rounded-lg bg-ink/8" />
-        <div className="gls mt-5 h-[220px] rounded-[12px]" />
-        <div className="gls mt-4 h-20 rounded-[12px]" />
-        <div className="gls mt-2 h-20 rounded-[12px]" />
+      <div role="status">
+        <p className="title">Membuka tagihan</p>
+        <div className="receipt mt-5 max-w-[440px] md:mt-8">
+          <div className="paper h-[280px] px-5 pt-5">
+            <div className="h-9 w-32 rounded-[6px] bg-ink/6" />
+            <div className="mt-8 h-14 w-52 rounded-[6px] bg-ink/6" />
+            <div className="mt-8 h-6 w-full rounded-[6px] bg-ink/6" />
+          </div>
+        </div>
       </div>
     </Page>
   );
@@ -43,21 +47,16 @@ export function FriendLoading() {
 export function FriendMissing({ reason }: { reason: "missing" | "error" }) {
   return (
     <Page>
-      <div className="max-w-[560px]">
-        <h1 className="title">
-          {reason === "missing" ? "Tagihan tidak ditemukan" : "Tagihan belum bisa dibuka"}
-        </h1>
-        <div className="gls mt-5 flex gap-3 rounded-[12px] p-5" role="alert">
-          <AlertTriangle aria-hidden className="mt-0.5 size-[18px] flex-none text-warn" strokeWidth={1.75} />
-          <p className="text-[16px] leading-[22px]">
-            {reason === "missing"
-              ? "Link ini salah ketik, sudah dihapus, atau lewat 90 hari. Minta link baru ke yang membagikan."
-              : "Server sedang bermasalah. Coba buka lagi sebentar lagi."}
-          </p>
-        </div>
+      <div className="max-w-[480px] md:pt-10">
+        <h1 className="title">{reason === "missing" ? "Tagihan tidak ditemukan" : "Tagihan belum bisa dibuka"}</h1>
+        <p className="mt-3 text-[18px] leading-[26px]">
+          {reason === "missing"
+            ? "Link ini salah ketik, sudah dihapus, atau lewat 90 hari. Minta link baru ke yang membagikan."
+            : "Server sedang bermasalah. Coba buka lagi sebentar lagi."}
+        </p>
         <Link
           href="/"
-          className="sun mt-4 flex h-14 items-center justify-center rounded-[10px] text-[17px] font-medium transition-transform duration-150 active:scale-[0.98]"
+          className="sun mt-6 flex h-14 items-center justify-center rounded-[10px] text-[18px] font-semibold transition-transform duration-150 active:scale-[0.98]"
         >
           Bagi tagihanmu sendiri
         </Link>
@@ -80,7 +79,6 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
   const [meId, setMeId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const s = bill.snapshot;
   const cur = s.currency;
@@ -105,6 +103,16 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
     setMeId(id);
     try {
       localStorage.setItem(meKey(slug), id);
+    } catch {
+      // ignore
+    }
+  };
+
+  const forgetMe = () => {
+    setMeId(null);
+    setError(null);
+    try {
+      localStorage.removeItem(meKey(slug));
     } catch {
       // ignore
     }
@@ -141,263 +149,258 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
     }
   };
 
-  const copyAccount = async () => {
-    try {
-      await navigator.clipboard.writeText(accountNumber(s.transferInfo));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // clipboard blocked: the number is on screen to copy by hand
-    }
-  };
+  const debtTotal = owing.reduce((a, p) => a + p.amount, 0);
+  const collected = owing.filter((p) => bill.paid.includes(p.id)).reduce((a, p) => a + p.amount, 0);
+  const owes = !!me && !meIsPayer;
+  const canPay = owes && !iPaid;
+  const meIndex = me ? s.people.indexOf(me) : 0;
+  // Lines are matched by name, so a name that appears twice is left unmarked.
+  const myLine = (name: string) =>
+    me && s.mode === "items" && s.items.filter((it) => it.name === name).length === 1
+      ? me.lines.find((l) => l.name === name)
+      : undefined;
+
+  const payButton = me && (
+    <BigButton onClick={() => togglePaid(me.id, true)} disabled={busy}>
+      <Check aria-hidden className="size-5" strokeWidth={2} />
+      Saya sudah transfer
+    </BigButton>
+  );
 
   return (
     <Page>
-      <div className="rise">
-        <p className="cap" suppressHydrationWarning>
-          {dateFmt.format(new Date(s.scannedAt))}
+      <div className={cx("rise", canPay && "max-md:pb-28")}>
+        <h1 className="title break-words">{s.merchant || "Patungan makan"}</h1>
+        <p className="mt-0.5 text-[16px] leading-[22px] text-ink/80" suppressHydrationWarning>
+          {dateFmt.format(new Date(s.scannedAt))}, total {money(s.total, cur)}
         </p>
-        <h1 className="mt-0.5 truncate title">{s.merchant || "Patungan makan"}</h1>
 
-        <div className="md:mt-6 md:grid md:grid-cols-2 md:items-start md:gap-6 lg:gap-8">
-          <div className="min-w-0">
-            <section className="gls mt-4 rounded-[12px] p-5 md:mt-0 md:p-6">
-              <div className="flex items-center justify-between gap-3 text-[14px] leading-5 text-ink/70">
-                <span>{me ? (meIsPayer ? "Kamu bayar ke kasir" : "Bagian kamu") : "Total tagihan"}</span>
-                {me && !meIsPayer ? (
-                  <span
-                    className={cx(
-                      "flex h-6 items-center gap-1 rounded-xl px-2.5 text-[14px] font-medium",
-                      iPaid ? "bg-ink/8 text-ink" : "bg-warn/15 text-warn",
-                    )}
-                  >
-                    {iPaid && <Check aria-hidden className="size-3" strokeWidth={2.5} />}
-                    {iPaid ? "Sudah transfer" : "Belum transfer"}
-                  </span>
-                ) : (
-                  <span className="flex h-6 items-center rounded-xl bg-ink/8 px-2.5 text-[14px] font-medium text-ink">
-                    {s.people.length} orang
-                  </span>
-                )}
-              </div>
-              <Rolling
-                text={money(me && !meIsPayer ? me.amount : s.total, cur)}
-                className="mt-2 figure"
-              />
-              <p className="mt-1 text-[15px] leading-5 text-ink/70">
-                {me
-                  ? meIsPayer
-                    ? `Total ${money(s.total, cur)}, tunggu transfer dari teman`
-                    : payer
-                      ? `transfer ke ${payer.name}`
-                      : `dari total ${money(s.total, cur)}`
-                  : "Pilih nama kamu di bawah"}
-              </p>
-              {owing.length > 0 && payer && (
-                <>
-                  <div aria-hidden className="mt-5 flex gap-1">
-                    {owing.map((p) => (
-                      <i
-                        key={p.id}
-                        className={cx(
-                          "h-1.5 flex-1 rounded-full transition-colors duration-300",
-                          bill.paid.includes(p.id) ? "bg-sun" : "bg-ink/14",
-                        )}
-                      />
-                    ))}
-                  </div>
-                  <p className="mt-2 text-[14px] leading-5 text-ink/70 tabular">
-                    {paidCount} dari {owing.length} sudah transfer ke {payer.name}
-                  </p>
-                </>
-              )}
-            </section>
-
-            <p className="cap mt-6">Kamu yang mana?</p>
-            <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Kamu yang mana?">
-              {s.people.map((p, i) => {
-                const on = p.id === meId;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => chooseMe(p.id)}
-                    className={cx(
-                      "flex h-11 items-center gap-2 rounded-[22px] pr-4 pl-1.5 text-[15px] transition-colors duration-150",
-                      on ? "bg-ink font-medium text-paper" : "gls text-ink/85",
-                    )}
-                  >
-                    <Mark name={p.name} index={i} size={32} inverted={on} />
-                    {p.name}
-                  </button>
-                );
-              })}
-            </div>
-
-            {me && !meIsPayer && (
-              <div className="mt-4">
-                {s.transferInfo && payer && (
-                  <div className="sun flex min-h-24 items-center gap-3 rounded-[12px] px-5 py-3">
-                    <span className="grid size-11 flex-none place-items-center rounded-full bg-ink text-paper">
-                      <Landmark aria-hidden className="size-5" strokeWidth={1.75} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[14px] leading-5 text-[var(--on-sun-60)]">Transfer ke {payer.name}</span>
-                      <span className="mt-0.5 block text-[17px] leading-5 font-medium break-words">{s.transferInfo}</span>
-                    </span>
+        <div className="mt-5 md:mt-8 md:grid md:grid-cols-[minmax(320px,440px)_minmax(0,1fr)] md:items-start md:gap-x-8 lg:gap-x-12">
+          <div className="min-w-0 md:sticky md:top-8">
+            {!me ? (
+              <section aria-labelledby="who">
+                <h2 id="who" className="text-[20px] leading-6 font-semibold">
+                  Kamu yang mana?
+                </h2>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {s.people.map((p, i) => (
                     <button
+                      key={p.id}
                       type="button"
-                      onClick={copyAccount}
-                      aria-label="Salin nomor rekening"
-                      className="grid size-10 flex-none place-items-center rounded-full bg-[var(--on-sun-08)]"
+                      onClick={() => chooseMe(p.id)}
+                      className="min-w-0 rounded-[8px] bg-paper px-4 py-3 text-left transition-[background-color,transform] duration-150 hover:bg-[#f1f5f3] active:scale-[0.98]"
+                      style={{ color: personColor(i) }}
                     >
-                      {copied ? (
-                        <Check aria-hidden className="size-[18px]" strokeWidth={2} />
-                      ) : (
-                        <Copy aria-hidden className="size-[18px]" strokeWidth={1.75} />
-                      )}
+                      <span className="block truncate text-[18px] leading-6 font-semibold">{p.name}</span>
+                      <span className="block text-[15px] leading-5 text-ink/70">
+                        {p.id === payer?.id ? "bayar ke kasir" : amount(p.amount, cur)}
+                      </span>
                     </button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <section aria-label={`Bagian ${me.name}`} className="receipt">
+                <div className="paper px-5 pt-5 pb-7 md:px-7 md:pt-6">
+                  <div className="flex min-h-11 items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Mark name={me.name} index={meIndex} size={36} />
+                      <div className="min-w-0">
+                        <p className="truncate text-[18px] leading-[22px] font-semibold">{me.name}</p>
+                        <button
+                          type="button"
+                          onClick={forgetMe}
+                          className="relative text-[15px] leading-5 text-ink/70 underline underline-offset-4 after:absolute after:-inset-3 hover:text-ink"
+                        >
+                          Bukan kamu?
+                        </button>
+                      </div>
+                    </div>
+                    {(owes ? iPaid : owing.length > 0 && paidCount === owing.length) && <Stamp className="mt-1 mr-1" />}
                   </div>
-                )}
-                <div className="mt-2">
-                  {iPaid ? (
+
+                  <p className="mt-5 text-[16px] leading-5">
+                    {meIsPayer ? "Sudah masuk ke kamu" : payer ? `Bayar ke ${payer.name}` : "Bagian kamu"}
+                  </p>
+                  <Rolling text={money(meIsPayer ? collected : me.amount, cur)} className="figure mt-1" />
+                  {meIsPayer && (
+                    <p className="mt-1 text-[16px] leading-5 text-ink/70">
+                      dari {money(debtTotal, cur)}, {paidCount} dari {owing.length} orang
+                    </p>
+                  )}
+
+                  {owes && payer && (
+                    <div className="mt-5 border-t border-dashed border-ink/40 pt-4">
+                      {s.transferInfo ? (
+                        <>
+                          <p className="text-[18px] leading-6 font-semibold break-words">{s.transferInfo}</p>
+                          <div className="mt-3 grid grid-cols-2 gap-2">
+                            <CopyButton label="Salin nomor" value={accountNumber(s.transferInfo)} />
+                            <CopyButton label="Salin nominal" value={String(me.amount)} />
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-[16px] leading-[22px] text-ink/70">
+                          {payer.name} belum menulis rekeningnya. Tanya langsung mau ditransfer ke mana.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {canPay && <div className="mt-4 hidden md:block">{payButton}</div>}
+                  {owes && iPaid && (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => togglePaid(me.id, false)}
-                      className="gls flex h-14 w-full items-center justify-center gap-2 rounded-[10px] text-[16px] text-ink/80 transition-transform duration-150 active:scale-[0.98] disabled:opacity-50"
+                      className="mt-3 h-11 text-[15px] text-ink/70 underline underline-offset-4 hover:text-ink disabled:opacity-50"
                     >
-                      <RotateCcw aria-hidden className="size-4" strokeWidth={1.75} />
-                      Batalkan tanda sudah transfer
+                      Belum jadi transfer? Batalkan
                     </button>
-                  ) : (
-                    <BigButton onClick={() => togglePaid(me.id, true)} disabled={busy}>
-                      <Check aria-hidden className="size-[18px]" strokeWidth={2} />
-                      Tandai sudah transfer
-                    </BigButton>
                   )}
                 </div>
-                {error && (
-                  <p role="alert" className="mt-2 flex gap-2 px-1 text-[14px] leading-5 text-warn">
-                    <AlertTriangle aria-hidden className="mt-0.5 size-4 flex-none" strokeWidth={1.75} />
-                    {error}
-                  </p>
-                )}
-                {s.mode === "items" && me.lines.length > 0 && (
-                  <div className="gls mt-4 rounded-[12px] p-2">
-                    <p className="cap px-3 pt-3 pb-1">Yang kamu makan</p>
-                    <ul>
-                      {me.lines.map((l, i) => (
-                        <li key={i} className="flex h-11 items-center justify-between px-3 text-[15px]">
-                          <span className="truncate">{l.name}</span>
-                          {l.sharedBy > 1 && <span className="flex-none text-[14px] text-ink/70">dibagi {l.sharedBy}</span>}
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="px-3 pb-3 text-[14px] leading-5 text-ink/70">Sudah termasuk bagian pajak, service dan diskon</p>
-                  </div>
-                )}
-              </div>
+              </section>
             )}
-          </div>
-          <div className="min-w-0">
-            <p className="cap mt-6 md:mt-0">Semua orang</p>
-            <ul className="mt-2 flex flex-col gap-2">
-              {s.people.map((p, i) => {
-                const isPayer = p.id === payer?.id && s.people.length > 1;
-                const hasPaid = bill.paid.includes(p.id);
-                return (
-                  <li
-                    key={p.id}
-                    className={cx(
-                      "flex min-h-20 items-center gap-3 rounded-[12px] px-5 py-3 md:min-h-[72px]",
-                      isPayer ? "sun" : "gls",
-                    )}
-                  >
-                    {isPayer ? (
-                      <span className="grid size-11 flex-none place-items-center rounded-full bg-ink text-paper">
-                        <Check aria-hidden className="size-5" strokeWidth={2} />
-                      </span>
-                    ) : (
-                      <Mark name={p.name} index={i} size={44} />
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[17px] leading-5 font-medium">
-                        {p.name}
-                        {p.id === meId && <span className="font-normal opacity-60"> (kamu)</span>}
-                      </span>
-                      <span
-                        className={cx(
-                          "mt-0.5 block truncate text-[14px] leading-5",
-                          isPayer ? "text-[var(--on-sun-60)]" : hasPaid ? "text-done" : "text-ink/70",
-                        )}
-                      >
-                        {isPayer ? "Bayar ke kasir" : hasPaid ? "Sudah transfer" : "Belum transfer"}
-                      </span>
-                    </span>
-                    <span className={cx("text-[16px] tabular", hasPaid && !isPayer && "text-ink/70 line-through")}>
-                      {amount(p.amount, cur)}
-                    </span>
-                    {meIsPayer && !isPayer && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => togglePaid(p.id, !hasPaid)}
-                        aria-pressed={hasPaid}
-                        aria-label={hasPaid ? `Batalkan, ${p.name} belum transfer` : `Tandai ${p.name} sudah transfer`}
-                        className={cx(
-                          "grid size-8 flex-none place-items-center rounded-full transition-colors duration-150",
-                          hasPaid ? "bg-ink text-paper" : "shadow-[inset_0_0_0_1.5px_rgba(22,33,29,.3)] hover:bg-ink/5",
-                        )}
-                      >
-                        {hasPaid && <Check aria-hidden className="size-4" strokeWidth={2.5} />}
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            {s.over > 0 && (
-              <p className="mt-3 px-1 text-[14px] leading-5 text-ink/70">
-                Dibulatkan ke atas per {money(s.roundTo, cur)}, terkumpul {money(s.over, cur)} lebih dari tagihan.
+            {error && (
+              <p role="alert" className="mt-3 flex gap-2 text-[16px] leading-[22px] text-warn">
+                <AlertTriangle aria-hidden className="mt-0.5 size-[18px] flex-none" strokeWidth={1.75} />
+                {error}
               </p>
             )}
+          </div>
 
-            <p className="cap mt-6">Rincian struk</p>
-            <div className="gls mt-2 rounded-[12px] p-2">
-              <ul>
-                {s.items.map((it, i) => (
-                  <li key={i} className="flex min-h-12 items-center gap-3 px-3 py-1.5 text-[15px]">
-                    <span className="w-7 flex-none text-[14px] text-ink/70">{it.quantity}x</span>
-                    <span className="min-w-0 flex-1">{it.name}</span>
-                    <span className="tabular">{amount(it.lineTotal, cur)}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="mx-3 my-1 h-px bg-ink/10" />
-              {s.charges.map((c, i) => (
-                <div key={i} className="flex h-10 items-center justify-between px-3 text-[15px] text-ink/70">
-                  <span>{c.label}</span>
-                  <span className="tabular">{amount(c.amount, cur)}</span>
+          <div className="mt-8 min-w-0 md:mt-0">
+            {me && s.people.length > 1 && (
+              <section aria-labelledby="everyone">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 id="everyone" className="cap">
+                    {meIsPayer ? "Centang yang sudah transfer" : "Semua orang"}
+                  </h2>
+                  {payer && (
+                    <p className="flex-none text-[15px]">
+                      {paidCount} dari {owing.length}
+                      {!meIsPayer && " sudah transfer"}
+                    </p>
+                  )}
                 </div>
-              ))}
-              <div className="flex h-14 items-center justify-between px-3">
-                <span className="text-[17px] font-medium">Total</span>
-                <span className="text-[17px] text-done tabular">{money(s.total, cur)}</span>
+                <ul className="gls mt-3 divide-y divide-ink/10 rounded-[12px] px-4 md:px-5">
+                  {s.people.map((p, i) => (
+                    <PaidLine
+                      key={p.id}
+                      name={p.name}
+                      index={i}
+                      value={amount(p.amount, cur)}
+                      isPayer={p.id === payer?.id}
+                      paid={bill.paid.includes(p.id)}
+                      me={p.id === meId}
+                      disabled={busy}
+                      onToggle={meIsPayer ? () => togglePaid(p.id, !bill.paid.includes(p.id)) : undefined}
+                    />
+                  ))}
+                </ul>
+                {s.over > 0 && (
+                  <p className="mt-3 text-[15px] leading-[22px] text-ink/80">
+                    Tiap bagian dibulatkan ke atas per {money(s.roundTo, cur)}, jadi terkumpul {money(s.over, cur)} lebih.
+                  </p>
+                )}
+              </section>
+            )}
+
+            <section
+              aria-label="Rincian struk"
+              className={cx("receipt", me && "mt-8")}
+              style={{ "--pen": personColor(meIndex) } as React.CSSProperties}
+            >
+              <div className="paper px-5 pt-4 pb-6 md:px-7">
+                <h2 className="cap pb-2">{me && s.mode === "items" ? "Yang kamu makan" : "Rincian struk"}</h2>
+                <ul>
+                  {s.items.map((it, i) => {
+                    const mine = myLine(it.name);
+                    return (
+                      <li
+                        key={i}
+                        data-on={!!mine}
+                        className="marked my-1 flex min-h-10 items-center gap-3 py-2 text-[17px] leading-[22px]"
+                      >
+                        <span className="min-w-0 flex-1 break-words">
+                          {it.quantity !== 1 && `${it.quantity}x `}
+                          {it.name}
+                          {mine && mine.sharedBy > 1 && (
+                            <span className="block text-[15px] leading-5 text-ink/70">dibagi {mine.sharedBy} orang</span>
+                          )}
+                        </span>
+                        <span className="flex-none">{amount(it.lineTotal, cur)}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {s.charges.length > 0 && (
+                  <ul className="mt-2 border-t border-dashed border-ink/40 pt-2 text-[16px] leading-8 text-ink/70">
+                    {s.charges.map((c, i) => (
+                      <li key={i} className="flex justify-between gap-3">
+                        <span className="min-w-0 break-words">{c.label}</span>
+                        <span className="flex-none">{amount(c.amount, cur)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-2 flex items-center justify-between border-t border-dashed border-ink/40 pt-3">
+                  <span className="text-[18px] font-semibold">Total</span>
+                  <span className="font-narrow text-[34px] leading-9 font-bold [font-variant-numeric:proportional-nums]">
+                    {money(s.total, cur)}
+                  </span>
+                </p>
+                {me && s.mode === "items" && (
+                  <p className="mt-2 text-[15px] leading-5 text-ink/70">
+                    Pajak, service dan diskon dibagi sesuai pesanan masing-masing
+                  </p>
+                )}
               </div>
-            </div>
+            </section>
+
+            <Link
+              href="/"
+              className="mt-6 inline-flex h-11 items-center text-[16px] font-medium underline underline-offset-4"
+            >
+              Bagi tagihanmu sendiri dengan Divido
+            </Link>
           </div>
         </div>
-
-        <Link
-          href="/"
-          className="mx-auto mt-6 flex h-11 w-fit items-center rounded-[22px] px-5 text-[15px] text-ink/70 transition-colors duration-150 hover:text-ink"
-        >
-          Bagi tagihanmu sendiri dengan Divido
-        </Link>
       </div>
+
+      {canPay && (
+        <div className="fixed inset-x-0 bottom-0 z-20 bg-table px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-1px_0_rgba(22,33,29,.12)] md:hidden">
+          <div className="mx-auto max-w-[520px]">{payButton}</div>
+        </div>
+      )}
     </Page>
+  );
+}
+
+function CopyButton({ label, value }: { label: string; value: string }) {
+  const [state, setState] = useState<"idle" | "done" | "blocked">("idle");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setState("done");
+    } catch {
+      // clipboard blocked: the number is on screen to copy by hand
+      setState("blocked");
+    }
+    setTimeout(() => setState("idle"), 2000);
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      className="flex h-12 items-center justify-center gap-2 rounded-[8px] bg-ink/6 text-[16px] font-medium transition-colors duration-150 hover:bg-ink/10"
+    >
+      {state === "done" ? (
+        <Check aria-hidden className="size-[18px]" strokeWidth={2} />
+      ) : (
+        <Copy aria-hidden className="size-[18px]" strokeWidth={1.75} />
+      )}
+      <span aria-live="polite">{state === "done" ? "Disalin" : state === "blocked" ? "Gagal, salin manual" : label}</span>
+    </button>
   );
 }
