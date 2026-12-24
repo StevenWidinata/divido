@@ -279,7 +279,7 @@ export function BillView({
 
               <section
                 aria-label="Struk"
-                className="receipt mt-4 md:mt-0"
+                className="receipt print mt-4 md:mt-0"
                 style={{ "--pen": personColor(indexOf(active.id)) } as React.CSSProperties}
               >
                 <div className="paper px-5 pt-3 md:px-8 md:pt-5">

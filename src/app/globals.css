@@ -44,6 +44,12 @@ body {
   color: var(--color-ink);
 }
 @layer base {
+  button,
+  a,
+  summary,
+  label {
+    touch-action: manipulation;
+  }
   :focus-visible {
     outline: 2px solid var(--color-ink);
     outline-offset: 2px;
@@ -223,6 +229,20 @@ body {
   }
 }
 
+/* the bill comes out of the printer once it has been read */
+@keyframes print {
+  from {
+    clip-path: inset(-24px -24px 100% -24px);
+    transform: translateY(-12px);
+  }
+  to {
+    clip-path: inset(-24px);
+  }
+}
+.print {
+  animation: print 640ms var(--ease-out) backwards;
+}
+
 @keyframes rise {
   from {
     opacity: 0;
@@ -240,6 +260,7 @@ body {
   }
   .roll-in,
   .stamp,
+  .print,
   .rise {
     animation: none;
   }

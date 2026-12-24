@@ -19,7 +19,7 @@ export function Shell({ brand, nav, children }: { brand: React.ReactNode; nav?: 
           {nav && <nav className="flex items-center gap-2">{nav}</nav>}
         </div>
       </header>
-      <div className="relative isolate min-h-0 flex-1">{children}</div>
+      <main className="relative isolate min-h-0 flex-1">{children}</main>
     </div>
   );
 }
@@ -61,6 +61,19 @@ export function Rolling({ text, className }: { text: string; className?: string 
   );
 }
 
+/** Arrow keys for a group of role="radio" buttons: move to the next option and choose it. */
+export function onRadioKeys(e: React.KeyboardEvent<HTMLElement>) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  const radios = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const at = radios.indexOf(document.activeElement as HTMLElement);
+  if (at < 0) return;
+  e.preventDefault();
+  const next = radios[(at + step + radios.length) % radios.length];
+  next.focus();
+  next.click();
+}
+
 /** Two or three options with a dark pill that slides to the chosen one. */
 export function Segment<T extends string>({
   options,
@@ -81,6 +94,7 @@ export function Segment<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      onKeyDown={onRadioKeys}
       className="relative flex h-11 rounded-[6px] p-1 [background:var(--well)]"
     >
       <div
@@ -97,6 +111,7 @@ export function Segment<T extends string>({
           type="button"
           role="radio"
           aria-checked={o.value === value}
+          tabIndex={o.value === value ? 0 : -1}
           onClick={() => onChange(o.value)}
           className={cx(
             "relative z-[1] flex-1 rounded-lg text-[15px] transition-colors duration-200",
@@ -152,22 +167,40 @@ export function Sheet({
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
 
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+
+  // Focus goes in when it opens, stays in while it is open, and goes back when it closes.
   useEffect(() => {
     if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
     const t = setTimeout(() => {
       panelRef.current
-        ?.querySelector<HTMLElement>("[autofocus], input, select, button:not([data-close])")
+        ?.querySelector<HTMLElement>('[autofocus], input, select, [tabindex="0"], button:not([data-close]):not([tabindex="-1"])')
         ?.focus({ preventScroll: true });
     }, 60);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") closeRef.current();
+      if (e.key !== "Tab" || !panelRef.current) return;
+      const all = [
+        ...panelRef.current.querySelectorAll<HTMLElement>("button:not(:disabled), input, select, summary, a[href]"),
+      ].filter((el) => el.tabIndex >= 0 && el.offsetParent !== null);
+      const inside = panelRef.current.contains(document.activeElement);
+      const edge = e.shiftKey ? all[0] : all[all.length - 1];
+      if (all.length && (!inside || document.activeElement === edge)) {
+        e.preventDefault();
+        (e.shiftKey ? all[all.length - 1] : all[0]).focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
       clearTimeout(t);
       window.removeEventListener("keydown", onKey);
+      if (before?.isConnected) before.focus({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open]);
 
   return (
     <div className={cx("fixed inset-0 z-50 md:grid md:place-items-center md:p-6", !open && "pointer-events-none")} inert={!open}>

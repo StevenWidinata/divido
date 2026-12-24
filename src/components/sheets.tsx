@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { Check, ChevronDown, Copy, Link2, MessageCircle, Trash2 } from "lucide-react";
-import { BigButton, Segment, cx } from "./ui";
+import { BigButton, Segment, cx, onRadioKeys } from "./ui";
 import { amount, parseAmount } from "@/lib/money";
 import type { BillCharge, BillItem } from "@/lib/bill";
 import { personColor, type Person } from "@/lib/people";
@@ -12,7 +12,7 @@ import { whatsappUrl } from "@/lib/share-text";
 
 function Label({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
   return (
-    <label htmlFor={htmlFor} className="mb-2 block text-[14px] text-ink/70">
+    <label htmlFor={htmlFor} className="mb-2 block text-[15px] text-ink/70">
       {children}
     </label>
   );
@@ -128,16 +128,17 @@ export function ChargeForm({
       }}
     >
       <Label htmlFor={`${id}k`}>Jenis</Label>
-      <div id={`${id}k`} role="radiogroup" aria-label="Jenis" className="flex flex-wrap gap-2">
+      <div id={`${id}k`} role="radiogroup" aria-label="Jenis" onKeyDown={onRadioKeys} className="flex flex-wrap gap-2">
         {(Object.keys(KIND_LABEL) as BillCharge["kind"][]).map((k) => (
           <button
             key={k}
             type="button"
             role="radio"
             aria-checked={kind === k}
+            tabIndex={kind === k ? 0 : -1}
             onClick={() => setKind(k)}
             className={cx(
-              "h-10 rounded-[6px] px-4 text-[15px] transition-colors duration-150",
+              "h-11 rounded-[8px] px-4 text-[16px] transition-colors duration-150",
               kind === k ? "bg-ink text-paper" : "text-ink/80 shadow-[inset_0_0_0_1px_rgba(22,33,29,.14)]",
             )}
           >
@@ -353,7 +354,7 @@ export function ShareForm({
           <p id={`${id}p`} className="cap mt-3">
             Siapa yang bayar ke kasir?
           </p>
-          <div role="radiogroup" aria-labelledby={`${id}p`} className="mt-3 flex flex-wrap gap-2">
+          <div role="radiogroup" aria-labelledby={`${id}p`} onKeyDown={onRadioKeys} className="mt-3 flex flex-wrap gap-2">
             {people.map((p, i) => {
               const on = payerId === p.id;
               return (
@@ -362,6 +363,7 @@ export function ShareForm({
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  tabIndex={on || (!payer && i === 0) ? 0 : -1}
                   onClick={() => onPayer(p.id)}
                   className={cx(
                     "h-11 max-w-full truncate rounded-[8px] px-4 text-[16px] font-medium transition-colors duration-150",
@@ -388,6 +390,7 @@ export function ShareForm({
         placeholder={`BCA 1234567890 a.n. ${payer?.name ?? "Raka"}`}
         aria-describedby={`${id}trh`}
         autoComplete="off"
+        spellCheck={false}
         maxLength={80}
       />
       <p id={`${id}trh`} className="mt-2 text-[15px] leading-5 text-ink/70">
@@ -427,7 +430,7 @@ export function ShareForm({
         )}
         <BigButton onClick={openWhatsApp} disabled={linkState === "creating"}>
           <MessageCircle aria-hidden className="size-5" strokeWidth={1.75} />
-          {linkState === "creating" ? "Menyiapkan link" : done === "wa" ? "Dibuka di WhatsApp" : "Kirim ke WhatsApp"}
+          {linkState === "creating" ? "Menyiapkan link…" : done === "wa" ? "Dibuka di WhatsApp" : "Kirim ke WhatsApp"}
         </BigButton>
         <div className="mt-1 grid grid-cols-2 gap-2">
           <button type="button" onClick={() => link && copy("link", link)} disabled={!link} className={secondary}>

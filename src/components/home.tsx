@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Camera, ImageUp, PenLine, ReceiptText } from "lucide-react";
-import { BRAND, Mark, cx } from "./ui";
+import { BRAND, Mark, cx, onRadioKeys } from "./ui";
 import { HistoryRow, OwedCard, OwedCardPlaceholder, type HistoryState } from "./history";
 import { billTotals } from "@/lib/bill";
 import { amount, money } from "@/lib/money";
@@ -54,7 +54,7 @@ export function Home({
       >
         <div className={returning ? undefined : "md:self-end"}>
           <div className="flex h-8 items-center justify-between md:hidden">
-            <span className={cx(BRAND, "!mx-0 !px-0")}>Divido</span>
+            <span translate="no" className={cx(BRAND, "!mx-0 !px-0")}>Divido</span>
             {returning && (
               <button type="button" onClick={onAll} className="-mr-3 h-11 px-3 text-[16px] font-medium">
                 Riwayat
@@ -150,34 +150,50 @@ export function Home({
         </div>
       </div>
 
-      {/* phone: the three ways to start, always under the thumb */}
-      <div className="fixed inset-x-0 bottom-0 z-20 bg-table px-5 pt-3 pb-[max(8px,env(safe-area-inset-bottom))] shadow-[0_-1px_0_rgba(22,33,29,.12)] md:hidden">
-        <div className="mx-auto max-w-[520px]">
-          <button
-            type="button"
-            onClick={onCamera}
-            className="sun flex h-16 w-full items-center justify-center gap-3 rounded-[10px] text-[20px] font-semibold transition-transform duration-150 active:scale-[0.98]"
-          >
-            <Camera aria-hidden className="size-6" strokeWidth={1.75} />
-            Foto struk
-          </button>
-          <div className="mt-1 grid grid-cols-2">
-            <button type="button" onClick={onGallery} className="flex h-12 items-center justify-center gap-2 text-[16px] font-medium">
-              <ImageUp aria-hidden className="size-[18px]" strokeWidth={1.75} />
-              Dari galeri
-            </button>
-            <button type="button" onClick={onManual} className="flex h-12 items-center justify-center gap-2 text-[16px] font-medium">
-              <PenLine aria-hidden className="size-[18px]" strokeWidth={1.75} />
-              Ketik sendiri
-            </button>
-          </div>
-        </div>
-      </div>
+      <StartBar label="Foto struk" onCamera={onCamera} onGallery={onGallery} onManual={onManual} />
     </>
   );
 }
 
-export function PlateButton({
+/** Phone: the three ways to start a bill, always under the thumb. */
+export function StartBar({
+  label,
+  onCamera,
+  onGallery,
+  onManual,
+}: {
+  label: string;
+  onCamera: () => void;
+  onGallery: () => void;
+  onManual: () => void;
+}) {
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-20 bg-table px-5 pt-3 pb-[max(8px,env(safe-area-inset-bottom))] shadow-[0_-1px_0_rgba(22,33,29,.12)] md:hidden">
+      <div className="mx-auto max-w-[520px]">
+        <button
+          type="button"
+          onClick={onCamera}
+          className="sun flex h-16 w-full items-center justify-center gap-3 rounded-[10px] text-[20px] font-semibold transition-transform duration-150 active:scale-[0.98]"
+        >
+          <Camera aria-hidden className="size-6" strokeWidth={1.75} />
+          {label}
+        </button>
+        <div className="mt-1 grid grid-cols-2">
+          <button type="button" onClick={onGallery} className="flex h-12 items-center justify-center gap-2 text-[16px] font-medium">
+            <ImageUp aria-hidden className="size-[18px]" strokeWidth={1.75} />
+            Dari galeri
+          </button>
+          <button type="button" onClick={onManual} className="flex h-12 items-center justify-center gap-2 text-[16px] font-medium">
+            <PenLine aria-hidden className="size-[18px]" strokeWidth={1.75} />
+            Ketik sendiri
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlateButton({
   onClick,
   icon,
   title,
@@ -268,6 +284,7 @@ function SampleReceipt() {
         <div
           role="radiogroup"
           aria-label="Lihat bagian siapa"
+          onKeyDown={onRadioKeys}
           className="mt-3 grid grid-cols-2 gap-2 border-t border-dashed border-ink/40 pt-4 pb-5 md:pb-7"
         >
           {shares.map((sh, i) => {
@@ -278,6 +295,7 @@ function SampleReceipt() {
                 type="button"
                 role="radio"
                 aria-checked={on}
+                tabIndex={on ? 0 : -1}
                 onClick={() => setWho(i)}
                 className={cx(
                   "rounded-[8px] px-3 py-2 text-left transition-[background-color,color,transform] duration-150 active:scale-[0.98]",

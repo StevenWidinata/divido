@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
-import { cx } from "./ui";
+import { ChevronLeft, Trash2 } from "lucide-react";
+import { Stamp, cx } from "./ui";
 import { UNNAMED, unpaid, type HistoryEntry, type HistoryPage, type Owed } from "@/lib/history";
 import { deleteHistory, hasHistory, listHistory } from "@/lib/history-client";
 import { amount, money } from "@/lib/money";
 
-const rowDate = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const rowDate = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" });
+const monthFmt = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric" });
 
 export type HistoryState =
   | { status: "none" }
@@ -97,10 +98,14 @@ function fromPage(page: HistoryPage): HistoryState {
 export function OwedCard({ owed, openBills }: { owed: Owed[]; openBills: number }) {
   if (owed.length === 0) {
     return (
-      <section aria-label="Belum transfer" className="gls mt-5 rounded-[12px] p-5 md:mt-0 md:p-6">
-        <p className="text-[14px] leading-5 text-ink/70">Belum transfer</p>
-        <p className="mt-2 title">Semua sudah lunas</p>
-        <p className="mt-1 text-[15px] leading-5 text-ink/70">Semua tagihan di riwayat sudah ditransfer</p>
+      <section aria-label="Belum transfer" className="receipt">
+        <div className="paper flex items-center justify-between gap-4 px-6 pt-6 pb-8 md:px-8">
+          <div>
+            <p className="title">Tidak ada utang</p>
+            <p className="mt-1 text-[16px] leading-[22px] text-ink/70">Semua teman sudah transfer</p>
+          </div>
+          <Stamp />
+        </div>
       </section>
     );
   }
@@ -112,68 +117,66 @@ export function OwedCard({ owed, openBills }: { owed: Owed[]; openBills: number 
   const rest = owed.slice(5);
 
   return (
-    <section aria-label="Belum transfer" className="gls mt-5 rounded-[12px] p-5 md:mt-0 md:p-6">
-      <div className="flex items-center justify-between text-[14px] leading-5 text-ink/70">
-        <span>Belum transfer</span>
-        <span className="flex h-6 items-center rounded-xl bg-ink/8 px-2.5 text-[14px] font-medium text-ink">
-          {openBills} tagihan
-        </span>
+    <section aria-labelledby="owed-title" className="receipt">
+      <div className="paper px-6 pt-5 pb-7 md:px-8 md:pt-7">
+        <h2 id="owed-title" className="text-[16px] leading-5">
+          Belum ditransfer, dari {openBills} tagihan
+        </h2>
+        <p className="figure mt-2">{money(total, main)}</p>
+        <ul className="mt-4 border-t border-dashed border-ink/40 pt-3">
+          {shown.map((o) => (
+            <li key={`${o.currency}:${o.name}`} className="flex min-h-10 items-center gap-3 text-[17px] leading-[22px]">
+              <span className={cx("min-w-0 flex-1 truncate", o.name === UNNAMED ? "text-ink/70" : "font-medium")}>{o.name}</span>
+              {o.bills > 1 && <span className="flex-none text-[15px] text-ink/70">{o.bills} tagihan</span>}
+              <span className="min-w-[80px] flex-none text-right">{amount(o.amount, o.currency)}</span>
+            </li>
+          ))}
+        </ul>
+        {rest.length > 0 && (
+          <p className="mt-2 text-[15px] leading-5 text-ink/70">
+            Dan {rest.length} orang lagi,{" "}
+            {money(
+              rest.filter((o) => o.currency === main).reduce((a, o) => a + o.amount, 0),
+              main,
+            )}
+          </p>
+        )}
       </div>
-      <p className="mt-2 figure">{money(total, main)}</p>
-      <p className="mt-1 text-[15px] leading-5 text-ink/70">masih harus ditransfer ke yang bayar</p>
-      <ul className="mt-5 flex flex-col gap-3">
-        {shown.map((o) => (
-          <li key={`${o.currency}:${o.name}`} className="flex items-center gap-3">
-            <span className="min-w-0 flex-1">
-              <span className={cx("block truncate text-[15px] leading-5", o.name === UNNAMED ? "text-ink/70" : "text-ink/80")}>
-                {o.name}
-              </span>
-            </span>
-            <span className="flex-none text-[14px] text-ink/70 tabular">{o.bills} tagihan</span>
-            <span className="w-[92px] flex-none text-right text-[15px] tabular">{amount(o.amount, o.currency)}</span>
-          </li>
-        ))}
-      </ul>
-      {rest.length > 0 && (
-        <p className="mt-3 text-[14px] leading-5 text-ink/70">
-          Dan {rest.length} orang lagi,{" "}
-          {money(
-            rest.filter((o) => o.currency === main).reduce((a, o) => a + o.amount, 0),
-            main,
-          )}
-        </p>
-      )}
     </section>
+  );
+}
+
+function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert">
+      <p className="text-[17px] leading-6">Riwayat belum bisa dimuat. Cek koneksi lalu coba lagi.</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-3 h-11 rounded-[8px] bg-ink/8 px-5 text-[16px] font-medium transition-colors duration-150 hover:bg-ink/12"
+      >
+        Coba lagi
+      </button>
+    </div>
   );
 }
 
 export function OwedCardPlaceholder({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
   return (
-    <section
-      aria-label="Belum transfer"
-      aria-busy={!failed}
-      className="gls mt-5 md:mt-0 flex h-[236px] flex-col rounded-[12px] p-5"
-    >
-      <p className="text-[14px] leading-5 text-ink/70">Belum transfer</p>
-      {failed ? (
-        <div className="mt-auto" role="alert">
-          <p className="text-[16px] leading-[22px]">Riwayat belum bisa dimuat. Cek koneksi lalu coba lagi.</p>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="mt-3 flex h-11 items-center rounded-[22px] bg-ink/10 px-5 text-[16px] transition-colors duration-150 hover:bg-ink/15"
-          >
-            Coba lagi
-          </button>
-        </div>
-      ) : (
-        <>
-          <span className="mt-3 block h-[52px] w-2/3 rounded-[6px] bg-ink/6" />
-          <span className="mt-6 block h-1.5 rounded-full bg-ink/6" />
-          <span className="mt-6 block h-4 w-1/2 rounded-lg bg-ink/6" />
-          <span className="mt-3 block h-4 w-2/5 rounded-lg bg-ink/6" />
-        </>
-      )}
+    <section aria-label="Belum ditransfer" aria-busy={!failed} className="receipt">
+      <div className={cx("paper px-6 pt-6 pb-8 md:px-8", !failed && "min-h-[256px]")}>
+        {failed ? (
+          <LoadFailed onRetry={onRetry} />
+        ) : (
+          <>
+            <span className="sr-only">Memuat riwayat…</span>
+            <span className="block h-5 w-1/2 rounded-[4px] bg-ink/6" />
+            <span className="mt-3 block h-14 w-2/3 rounded-[4px] bg-ink/6" />
+            <span className="mt-8 block h-5 rounded-[4px] bg-ink/6" />
+            <span className="mt-4 block h-5 rounded-[4px] bg-ink/6" />
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -184,7 +187,8 @@ function status(e: HistoryEntry) {
   const left = unpaid(e);
   if (e.people.length < 2) return { text: "Dibayar sendiri", done: true };
   if (left.length === 0) return { text: "Lunas", done: true };
-  return { text: `${left.length} belum transfer, ${amount(e.outstanding, e.currency)}`, done: false };
+  const names = left.length <= 2 ? left.map((p) => p.name).join(" dan ") : `${left.length} orang`;
+  return { text: `${names} belum transfer`, done: false };
 }
 
 export function HistoryRow({
@@ -198,77 +202,103 @@ export function HistoryRow({
 }) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [failed, setFailed] = useState(false);
   const s = status(entry);
-  const title = entry.merchant || "Struk tanpa nama";
+  const title = entry.merchant || "Tagihan tanpa nama";
 
-  useEffect(() => {
-    if (!confirming) return;
-    const t = setTimeout(() => setConfirming(false), 4000);
-    return () => clearTimeout(t);
-  }, [confirming]);
+  const remove = async () => {
+    if (!onDelete) return;
+    setDeleting(true);
+    setFailed(false);
+    try {
+      await onDelete(entry.id);
+    } catch {
+      setFailed(true);
+    } finally {
+      setDeleting(false);
+      setConfirming(false);
+    }
+  };
 
   return (
-    <li className="flex min-h-[72px] items-center gap-1 pr-2">
-      <button
-        type="button"
-        onClick={() => onOpen(entry.id)}
-        className="flex min-h-[72px] min-w-0 flex-1 items-center gap-3 rounded-[12px] py-3 pr-2 pl-5 text-left transition-colors duration-150 hover:bg-ink/5"
-      >
-        <span className="min-w-0 flex-1 @2xl:grid @2xl:grid-cols-[1.4fr_1fr_1.4fr] @2xl:items-center @2xl:gap-4">
-          <span className="block truncate text-[17px] leading-5 font-medium">{title}</span>
-          <span
-            className="mt-0.5 block truncate text-[14px] leading-5 text-ink/70 @2xl:mt-0 @2xl:text-[15px] @2xl:leading-5"
-            suppressHydrationWarning
-          >
-            {rowDate.format(new Date(entry.scannedAt))}
+    <li>
+      <div className="flex min-h-[76px] items-center">
+        <button
+          type="button"
+          onClick={() => onOpen(entry.id)}
+          className="flex min-h-[76px] min-w-0 flex-1 items-center gap-3 rounded-[12px] py-3 pr-4 pl-5 text-left -outline-offset-2 transition-colors duration-150 hover:bg-ink/5"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[17px] leading-[22px] font-medium">{title}</span>
+            <span className={cx("mt-0.5 block text-[15px] leading-5", s.done ? "text-done" : "text-ink/70")}>{s.text}</span>
           </span>
-          <span
-            className={cx(
-              "mt-1 block truncate text-[14px] leading-5 @2xl:mt-0 @2xl:text-[15px] @2xl:leading-5",
-              s.done ? "text-done" : "text-ink/70",
-            )}
-          >
-            {s.text}
+          <span className="flex-none text-right">
+            <span className="block text-[17px] leading-[22px]">{amount(entry.total, entry.currency)}</span>
+            <span className="mt-0.5 block text-[15px] leading-5 text-ink/70" suppressHydrationWarning>
+              {rowDate.format(new Date(entry.scannedAt))}
+            </span>
           </span>
-        </span>
-        <span className="flex-none text-[16px] tabular">{amount(entry.total, entry.currency)}</span>
-        {!onDelete && <ChevronRight aria-hidden className="size-4 flex-none text-ink/70" strokeWidth={1.75} />}
-      </button>
-      {onDelete &&
-        (confirming ? (
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={async () => {
-              setDeleting(true);
-              try {
-                await onDelete(entry.id);
-              } catch {
-                // stays in the list; the row is still there to try again
-              } finally {
-                setDeleting(false);
-                setConfirming(false);
-              }
-            }}
-            className="flex h-10 flex-none items-center rounded-[6px] bg-warn/15 px-3 text-[14px] font-medium text-warn transition-colors duration-150 hover:bg-warn/25 disabled:opacity-50"
-          >
-            {deleting ? "Menghapus" : "Hapus"}
-          </button>
-        ) : (
+        </button>
+        {onDelete && (
           <button
             type="button"
             onClick={() => setConfirming(true)}
             aria-label={`Hapus ${title} dari riwayat`}
-            className="grid size-10 flex-none place-items-center rounded-full text-ink/70 transition-colors duration-150 hover:bg-ink/5 hover:text-ink"
+            className={cx(
+              "mr-1 grid size-11 flex-none place-items-center rounded-[8px] text-ink/70 transition-colors duration-150 hover:bg-ink/5 hover:text-ink",
+              confirming && "invisible",
+            )}
           >
-            <Trash2 aria-hidden className="size-4" strokeWidth={1.75} />
+            <Trash2 aria-hidden className="size-[18px]" strokeWidth={1.75} />
           </button>
-        ))}
+        )}
+      </div>
+      {confirming && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 px-5 pb-3" role="group" aria-label={`Hapus ${title}`}>
+          <p className="text-[15px] leading-5">Hapus dari riwayat? Tidak bisa dikembalikan.</p>
+          <span className="-mx-3 flex">
+            <button
+              type="button"
+              autoFocus
+              disabled={deleting}
+              onClick={() => setConfirming(false)}
+              className="h-11 rounded-[8px] px-3 text-[16px] transition-colors duration-150 hover:bg-ink/5"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={remove}
+              className="h-11 rounded-[8px] px-3 text-[16px] font-semibold text-warn transition-colors duration-150 hover:bg-warn/10 disabled:opacity-50"
+            >
+              {deleting ? "Menghapus…" : "Hapus"}
+            </button>
+          </span>
+        </div>
+      )}
+      {failed && (
+        <p role="alert" className="px-5 pb-3 text-[15px] leading-5 text-warn">
+          Belum terhapus. Cek koneksi lalu coba lagi.
+        </p>
+      )}
     </li>
   );
 }
 
 /* ------------------------------------------------------------ full list */
+
+/** Newest first already; split where the month changes. */
+function byMonth(entries: HistoryEntry[]) {
+  const months: { label: string; entries: HistoryEntry[] }[] = [];
+  for (const e of entries) {
+    const label = monthFmt.format(new Date(e.scannedAt));
+    const last = months[months.length - 1];
+    if (last?.label === label) last.entries.push(e);
+    else months.push({ label, entries: [e] });
+  }
+  return months;
+}
 
 export function HistoryView({
   history,
@@ -282,61 +312,79 @@ export function HistoryView({
   onDeleted: (id: string) => void;
 }) {
   const { state, more, remove, reload } = history;
+  const empty = state.status === "none" || (state.status === "ready" && state.entries.length === 0);
   return (
-    <div className="rise">
-      <button type="button" onClick={onBack} aria-label="Kembali" className="cb gls md:hidden">
-        <ChevronLeft aria-hidden className="size-5" strokeWidth={1.75} />
-      </button>
-      <h1 className="mt-4 title md:mt-0">Riwayat</h1>
-      <p className="mt-1 text-[15px] leading-5 text-ink/70">
-        Tersimpan di browser ini. Kalau data situs dihapus, riwayat ikut hilang.
-      </p>
+    <div className="rise max-w-[760px]">
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={onBack} aria-label="Kembali ke awal" className="cb gls md:hidden">
+          <ChevronLeft aria-hidden className="size-5" strokeWidth={1.75} />
+        </button>
+        <h1 className="title">Riwayat</h1>
+      </div>
 
       {state.status === "loading" && (
-        <p className="mt-5 px-1 text-[15px] text-ink/70" role="status">
-          Memuat riwayat
-        </p>
+        <div role="status" className="gls mt-6 divide-y divide-ink/10 rounded-[12px]">
+          <span className="sr-only">Memuat riwayat…</span>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex h-[76px] items-center justify-between px-5">
+              <span className="h-5 w-2/5 rounded-[4px] bg-ink/6" />
+              <span className="h-5 w-16 rounded-[4px] bg-ink/6" />
+            </div>
+          ))}
+        </div>
       )}
       {state.status === "error" && (
-        <div className="gls mt-5 rounded-[12px] p-5" role="alert">
-          <p className="text-[16px] leading-[22px]">Riwayat belum bisa dimuat. Cek koneksi lalu coba lagi.</p>
+        <div className="gls mt-6 rounded-[12px] p-5">
+          <LoadFailed onRetry={() => void reload()} />
+        </div>
+      )}
+      {empty && (
+        <div className="mt-4">
+          <p className="max-w-[44ch] text-[18px] leading-[26px]">
+            Belum ada tagihan. Setiap tagihan yang kamu bagi tersimpan di sini, lengkap dengan siapa yang belum transfer.
+          </p>
           <button
             type="button"
-            onClick={() => void reload()}
-            className="mt-3 flex h-11 items-center rounded-[22px] bg-ink/10 px-5 text-[16px] transition-colors duration-150 hover:bg-ink/15"
+            onClick={onBack}
+            className="sun mt-5 h-14 rounded-[10px] px-6 text-[18px] font-semibold transition-transform duration-150 active:scale-[0.98]"
           >
-            Coba lagi
+            Bagi tagihan pertama
           </button>
         </div>
       )}
-      {(state.status === "none" || (state.status === "ready" && state.entries.length === 0)) && (
-        <p className="mt-5 px-1 text-[15px] leading-5 text-ink/70">Belum ada tagihan. Setiap struk yang difoto masuk ke sini.</p>
-      )}
       {state.status === "ready" && state.entries.length > 0 && (
         <>
-          <ul className="gls @container mt-5 divide-y divide-ink/10 rounded-[12px]">
-            {state.entries.map((e) => (
-              <HistoryRow
-                key={e.id}
-                entry={e}
-                onOpen={onOpen}
-                onDelete={async (id) => {
-                  await remove(id);
-                  onDeleted(id);
-                }}
-              />
-            ))}
-          </ul>
+          {byMonth(state.entries).map((m) => (
+            <section key={m.label} aria-label={m.label} className="mt-6">
+              <h2 className="cap">{m.label}</h2>
+              <ul className="gls mt-3 divide-y divide-ink/10 rounded-[12px]">
+                {m.entries.map((e) => (
+                  <HistoryRow
+                    key={e.id}
+                    entry={e}
+                    onOpen={onOpen}
+                    onDelete={async (id) => {
+                      await remove(id);
+                      onDeleted(id);
+                    }}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
           {state.next && (
             <button
               type="button"
               onClick={() => void more()}
               disabled={state.loadingMore}
-              className="mx-auto mt-4 flex h-11 items-center rounded-[22px] bg-ink/10 px-5 text-[16px] transition-colors duration-150 hover:bg-ink/15 disabled:opacity-50"
+              className="mt-4 h-12 w-full rounded-[10px] bg-ink/8 text-[16px] font-medium transition-colors duration-150 hover:bg-ink/12 disabled:opacity-50"
             >
-              {state.loadingMore ? "Memuat" : "Muat lagi"}
+              {state.loadingMore ? "Memuat…" : "Muat lagi"}
             </button>
           )}
+          <p className="mt-6 max-w-[60ch] text-[15px] leading-[22px] text-ink/80">
+            Tersimpan di browser ini. Kalau data situs dihapus, riwayat ikut hilang.
+          </p>
         </>
       )}
     </div>

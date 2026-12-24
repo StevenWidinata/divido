@@ -15,7 +15,7 @@ function Page({ children }: { children: React.ReactNode }) {
   return (
     <Shell
       brand={
-        <Link href="/" className={BRAND}>
+        <Link href="/" translate="no" className={BRAND}>
           Divido
         </Link>
       }

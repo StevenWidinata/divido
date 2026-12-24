@@ -1,20 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle,
   ChevronLeft,
   ImageUp,
   Minus,
-  PenLine,
   Plus,
-  RotateCcw,
 } from "lucide-react";
-import { BRAND, PAGE, Rolling, Shell, cx } from "./ui";
+import { BRAND, Mark, PAGE, Rolling, Shell, cx } from "./ui";
 import { prepareImage, type PreparedImage } from "@/lib/image";
 import { readOnDevice } from "@/lib/ocr";
 import { billFromReceipt, emptyBill, newId } from "@/lib/bill";
-import { MAX_PEOPLE } from "@/lib/people";
+import { MAX_PEOPLE, makePeople, resizePeople } from "@/lib/people";
 import type { Receipt, ReceiptCheck } from "@/lib/receipt";
 import {
   loadLastPeople,
@@ -27,7 +24,7 @@ import {
 } from "@/lib/session";
 import { historyEnabled, loadHistory, saveHistory } from "@/lib/history-client";
 import { HistoryView, useHistory } from "./history";
-import { Home, PlateButton } from "./home";
+import { Home, StartBar } from "./home";
 import { BillView } from "./bill-view";
 
 type View =
@@ -284,7 +281,7 @@ export function DividoApp({ aiScan }: { aiScan: boolean }) {
   return (
     <Shell
       brand={
-        <button type="button" onClick={goHome} className={BRAND}>
+        <button type="button" onClick={goHome} translate="no" className={BRAND}>
           Divido
         </button>
       }
@@ -429,68 +426,81 @@ function Reading({
     return () => clearInterval(t);
   }, [startedAt]);
 
-  return (
-    <div className="rise" role="status" aria-live="polite">
-      <p className="cap tabular">Membaca struk, {seconds} dtk</p>
-      <h1 className="mt-0.5 title">Sebentar, sedang dihitung</h1>
+  // The friends from last time, so the pens already carry their initials.
+  const [last] = useState(loadLastPeople);
+  const people = useMemo(() => (last ? resizePeople(last, count) : makePeople(count)), [last, count]);
 
-      <div className="md:mt-6 md:grid md:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] md:items-start md:gap-8">
-        <div className="gls mt-5 rounded-[12px] p-2 md:mt-0">
-          <div className="relative overflow-hidden rounded-[6px] bg-ink/10">
+  return (
+    <div className="rise">
+      <h1 className="title">Membaca struk</h1>
+      <p className="mt-1 max-w-[60ch] text-[16px] leading-[22px]" role="status">
+        {onDevice
+          ? "Dibaca di perangkat ini, fotonya tidak dikirim. Pertama kali agak lama karena pembacanya diunduh dulu."
+          : "Biasanya 10 sampai 30 detik. Kalau totalnya tidak cocok, struk dibaca sekali lagi."}
+      </p>
+
+      <div className="mt-5 md:mt-8 md:grid md:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] md:items-start md:gap-x-8 lg:gap-x-12">
+        <div className="flex justify-center md:justify-start">
+          <div className="receipt relative overflow-hidden rounded-[3px] bg-paper">
             {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
             <img
               src={preview}
               alt="Foto struk yang sedang dibaca"
-              className="mx-auto max-h-[40dvh] w-full object-contain md:max-h-[calc(100dvh_-_260px)]"
+              className="block max-h-[38dvh] max-w-full object-contain md:max-h-[calc(100dvh_-_260px)]"
             />
             <div aria-hidden className="scan-line pointer-events-none absolute inset-0">
-              <div className="h-[3px] bg-sun" />
+              <div className="h-[4px] bg-sun" />
             </div>
           </div>
         </div>
-        <div>
-          <p className="mt-3 px-1 text-[14px] leading-5 text-ink/70 md:mt-0 md:px-0 md:text-[15px]">
-            {onDevice
-              ? "Dibaca di perangkat ini, tanpa mengirim foto. Yang pertama kali agak lama karena pembacanya diunduh dulu."
-              : "Biasanya 10 sampai 30 detik. Kalau totalnya tidak cocok, struk dibaca sekali lagi."}
-          </p>
 
-          <div className="gls mt-4 rounded-[12px] p-5">
-            <p className="text-[17px] leading-5 font-medium">Berapa orang yang ikut makan?</p>
-            <p className="mt-1 text-[14px] leading-5 text-ink/70">Nama bisa diisi setelah struk terbaca</p>
-            <div className="mt-4 flex items-center justify-between" role="group" aria-label="Jumlah orang">
-              <button
-                type="button"
-                className="cb bg-ink/10 hover:bg-ink/15 disabled:opacity-40"
-                onClick={() => onCount(Math.max(1, count - 1))}
-                disabled={count <= 1}
-                aria-label="Kurangi satu orang"
-              >
-                <Minus aria-hidden className="size-[18px]" strokeWidth={1.75} />
-              </button>
-              <output aria-live="polite" className="flex items-baseline gap-2">
-                <Rolling text={String(count)} className="figure" />
-                <span className="text-[16px] text-ink/70">orang</span>
-              </output>
-              <button
-                type="button"
-                className="cb bg-ink !text-paper hover:bg-ink-soft disabled:opacity-40"
-                onClick={() => onCount(Math.min(MAX_PEOPLE, count + 1))}
-                disabled={count >= MAX_PEOPLE}
-                aria-label="Tambah satu orang"
-              >
-                <Plus aria-hidden className="size-[18px]" strokeWidth={1.75} />
-              </button>
-            </div>
+        <div className="mt-6 md:mt-0">
+          <h2 className="cap" id="how-many">
+            Sambil menunggu, berapa orang yang ikut makan?
+          </h2>
+          <div className="mt-3 flex items-center gap-4" role="group" aria-labelledby="how-many">
+            <button
+              type="button"
+              className="cb gls !size-14 !rounded-[10px] disabled:opacity-50"
+              onClick={() => onCount(Math.max(1, count - 1))}
+              disabled={count <= 1}
+              aria-label="Kurangi satu orang"
+            >
+              <Minus aria-hidden className="size-5" strokeWidth={1.75} />
+            </button>
+            <output aria-live="polite" className="flex min-w-[112px] items-baseline justify-center gap-2">
+              <Rolling text={String(count)} className="figure" />
+              <span className="text-[17px]">orang</span>
+            </output>
+            <button
+              type="button"
+              className="cb gls !size-14 !rounded-[10px] disabled:opacity-50"
+              onClick={() => onCount(Math.min(MAX_PEOPLE, count + 1))}
+              disabled={count >= MAX_PEOPLE}
+              aria-label="Tambah satu orang"
+            >
+              <Plus aria-hidden className="size-5" strokeWidth={1.75} />
+            </button>
           </div>
+          <div aria-hidden className="mt-4 flex flex-wrap gap-1.5">
+            {people.map((p, i) => (
+              <Mark key={i} name={p.name} index={i} size={32} />
+            ))}
+          </div>
+          <p className="mt-3 text-[15px] leading-5 text-ink/80">Nama bisa diubah setelah struk terbaca</p>
 
-          <button
-            type="button"
-            onClick={onCancel}
-            className="mx-auto mt-4 flex h-11 items-center rounded-[22px] px-5 text-[16px] text-ink/70 transition-colors duration-150 hover:text-ink"
-          >
-            Batal
-          </button>
+          <div className="mt-5 flex items-center justify-between border-t border-ink/20 pt-3">
+            <p aria-hidden className="text-[15px]">
+              Sudah {seconds} detik
+            </p>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="-mr-4 h-11 rounded-[10px] px-4 text-[16px] font-medium underline underline-offset-4"
+            >
+              Batalkan
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -515,55 +525,54 @@ function ErrorView({
   onBack: () => void;
 }) {
   return (
-    <div className="rise max-w-[560px]">
-      <button type="button" onClick={onBack} aria-label="Kembali" className="cb gls md:hidden">
-        <ChevronLeft aria-hidden className="size-5" strokeWidth={1.75} />
-      </button>
-      <h1 className="mt-4 md:mt-0 title">Struknya belum terbaca</h1>
-      <div className="gls mt-5 flex gap-3 rounded-[12px] p-5" role="alert">
-        <AlertTriangle aria-hidden className="mt-0.5 size-[18px] flex-none text-warn" strokeWidth={1.75} />
-        <p className="text-[16px] leading-[22px]">{message}</p>
-      </div>
-      {preview && (
-        <div className="gls mt-2 rounded-[12px] p-2">
-          {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
-          <img src={preview} alt="Foto yang dikirim" className="mx-auto max-h-[180px] rounded-[6px] object-contain opacity-80" />
+    <>
+      <div className="rise max-md:pb-40 md:grid md:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] md:items-start md:gap-x-12">
+        <div>
+          <button type="button" onClick={onBack} aria-label="Kembali ke awal" className="cb gls mb-5 md:hidden">
+            <ChevronLeft aria-hidden className="size-5" strokeWidth={1.75} />
+          </button>
+          <h1 className="title">Struknya belum terbaca</h1>
+          <p role="alert" className="mt-2 max-w-[48ch] text-[18px] leading-[26px]">
+            {message}
+          </p>
+
+          <div className="mt-6 hidden flex-wrap gap-3 md:flex">
+            <button
+              type="button"
+              onClick={onGallery}
+              className="sun flex h-14 items-center gap-3 rounded-[10px] px-6 text-[18px] font-semibold transition-transform duration-150 active:scale-[0.98]"
+            >
+              <ImageUp aria-hidden className="size-5" strokeWidth={1.75} />
+              Pilih foto lain
+            </button>
+            <button
+              type="button"
+              onClick={onManual}
+              className="h-14 rounded-[10px] px-5 text-[17px] font-medium transition-colors duration-150 hover:bg-ink/8"
+            >
+              Ketik sendiri
+            </button>
+          </div>
+
+          <h2 className="cap mt-6 md:mt-10">Supaya mudah terbaca</h2>
+          <ul className="mt-2 list-disc pl-5 text-[16px] leading-7">
+            <li>Ratakan struk di meja, foto lurus dari atas</li>
+            <li>Cari tempat terang, tanpa bayangan tangan</li>
+            <li>Pastikan seluruh kertas masuk ke foto</li>
+          </ul>
         </div>
-      )}
-      <p className="mt-3 px-1 text-[14px] leading-5 text-ink/70">
-        Paling mudah terbaca: struk diratakan di meja, difoto dari atas, cukup terang, dan seluruh kertas masuk ke foto.
-      </p>
-      <button
-        type="button"
-        onClick={onCamera}
-        className="sun mt-4 flex md:hidden h-20 w-full items-center gap-3 rounded-[12px] px-5 text-left transition-transform duration-150 active:scale-[0.98]"
-      >
-        <span className="grid size-11 flex-none place-items-center rounded-full bg-ink text-paper">
-          <RotateCcw aria-hidden className="size-5" strokeWidth={1.75} />
-        </span>
-        <span className="flex-1 text-[18px] font-medium">Foto ulang</span>
-      </button>
-      <button
-        type="button"
-        onClick={onGallery}
-        className="sun mt-6 hidden h-14 w-full items-center justify-center gap-2 rounded-[10px] text-[17px] font-medium transition-transform duration-150 active:scale-[0.98] md:flex"
-      >
-        <ImageUp aria-hidden className="size-[18px]" strokeWidth={1.75} />
-        Pilih foto lain
-      </button>
-      <PlateButton
-        className="md:hidden"
-        onClick={onGallery}
-        icon={<ImageUp aria-hidden className="size-[18px]" strokeWidth={1.75} />}
-        title="Pilih dari galeri"
-        meta="Foto atau screenshot struk"
-      />
-      <PlateButton
-        onClick={onManual}
-        icon={<PenLine aria-hidden className="size-[18px]" strokeWidth={1.75} />}
-        title="Ketik sendiri"
-        meta="Isi item dan harganya tanpa foto"
-      />
-    </div>
+
+        {preview && (
+          <figure className="mt-6 md:mt-0">
+            <div className="receipt w-fit">
+              {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
+              <img src={preview} alt="Foto yang tadi dikirim" className="max-h-[220px] max-w-full rounded-[3px] md:max-h-[480px]" />
+            </div>
+            <figcaption className="mt-3 text-[15px] leading-5 text-ink/80">Foto yang tadi</figcaption>
+          </figure>
+        )}
+      </div>
+      <StartBar label="Foto ulang" onCamera={onCamera} onGallery={onGallery} onManual={onManual} />
+    </>
   );
 }
