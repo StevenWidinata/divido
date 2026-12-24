@@ -2,6 +2,9 @@ import { newId } from "./bill";
 
 export type Person = { id: string; name: string };
 
+/** The most people one bill can be split between. */
+export const MAX_PEOPLE = 30;
+
 /**
  * One marker colour per person, so it is clear at a glance who had what.
  * Dark enough for white initials (4.5:1) and for use as ink on paper.

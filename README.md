@@ -57,7 +57,7 @@ It tries up to three times (`src/lib/ocr.ts`) and stops as soon as the lines add
 ## How the split works
 
 - **Bagi rata** splits the total printed on the receipt evenly, because that's what the table pays. If the items Divido read don't add up to it, the difference is shown so you can fix the misread line.
-- **Per item**: pick a person, then tap what they ate. Shared items are split between everyone who picked them. Items nobody picked are split across the whole table. Tax, service, discounts and rounding are spread in proportion to what each person ordered, so the shares add up to the printed total exactly.
+- **Per item**: pick a person's pen, then tap what they ate on the receipt. Each person's total stays in view and updates as you tap. Shared items are split between everyone who picked them. Items nobody picked are split across the whole table. Tax, service, discounts and rounding are spread in proportion to what each person ordered, so the shares add up to the printed total exactly.
 - Shares can be rounded up per person to Rp 100, 500 or 1.000. The extra collected is shown.
 - **Kirim tagihan** picks who paid the cashier, adds an optional bank or e-wallet line, and opens WhatsApp with the breakdown or copies it.
 
