@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { io } from "next/cache";
+import { cleanPicks, pickableItems, withFriendPicks, type FriendPicks, type Picks } from "@/lib/picks";
 import type { SharedBill, Snapshot } from "@/lib/shared";
 
 /**
@@ -64,6 +65,7 @@ type Row = {
   edit_token_hash: string;
   snapshot: Snapshot;
   shared_bill_payments: { person_id: string }[];
+  shared_bill_picks: { person_id: string; picks: Picks; picked_at: string }[];
 };
 
 async function findBill(slug: string): Promise<Row | null> {
@@ -71,7 +73,7 @@ async function findBill(slug: string): Promise<Row | null> {
   await io();
   const { data, error } = await db()
     .from("shared_bills")
-    .select("id, edit_token_hash, snapshot, shared_bill_payments(person_id)")
+    .select("id, edit_token_hash, snapshot, shared_bill_payments(person_id), shared_bill_picks(person_id, picks, picked_at)")
     .eq("slug", slug)
     .gt("expires_at", new Date().toISOString())
     .maybeSingle<Row>();
@@ -83,9 +85,13 @@ export async function getBill(slug: string): Promise<SharedBill | null> {
   const row = await findBill(slug);
   if (!row) return null;
   const ids = new Set(row.snapshot.people.map((p) => p.id));
+  const picks: FriendPicks[] = row.shared_bill_picks
+    .filter((p) => ids.has(p.person_id))
+    .map((p) => ({ personId: p.person_id, at: p.picked_at, picks: p.picks }));
   return {
-    snapshot: row.snapshot,
+    snapshot: withFriendPicks(row.snapshot, picks),
     paid: row.shared_bill_payments.map((p) => p.person_id).filter((id) => ids.has(id)),
+    picks,
   };
 }
 
@@ -115,4 +121,29 @@ export async function setPaid(slug: string, personId: string, paid: boolean): Pr
     : await table.delete().eq("bill_id", row.id).eq("person_id", personId);
   if (error) throw error;
   return "ok";
+}
+
+/**
+ * Save what one person had. Refused when the creator hasn't opened the bill for
+ * picking, or once that person is marked as paid: their amount should then stay put.
+ */
+export async function savePicks(
+  slug: string,
+  personId: string,
+  picks: Picks,
+): Promise<SharedBill | "not_found" | "unknown_person" | "closed" | "paid"> {
+  const row = await findBill(slug);
+  if (!row) return "not_found";
+  const items = pickableItems(row.snapshot);
+  if (!items) return "closed";
+  if (!row.snapshot.people.some((p) => p.id === personId)) return "unknown_person";
+  if (row.shared_bill_payments.some((p) => p.person_id === personId)) return "paid";
+  const { error } = await db()
+    .from("shared_bill_picks")
+    .upsert(
+      { bill_id: row.id, person_id: personId, picks: cleanPicks(items, picks), picked_at: new Date().toISOString() },
+      { onConflict: "bill_id,person_id" },
+    );
+  if (error) throw error;
+  return (await getBill(slug)) ?? "not_found";
 }

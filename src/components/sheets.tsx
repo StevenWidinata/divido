@@ -317,6 +317,8 @@ export function ShareForm({
   linkState,
   linkError,
   onRetryLink,
+  friendsPick,
+  onFriendsPick,
 }: {
   currency: string;
   people: Person[];
@@ -331,6 +333,8 @@ export function ShareForm({
   linkState: "none" | "creating" | "ready" | "error";
   linkError: string | null;
   onRetryLink: () => void;
+  friendsPick: boolean;
+  onFriendsPick: (on: boolean) => void;
 }) {
   const id = useId();
   const [done, setDone] = useState<"wa" | "text" | "link" | "blocked" | null>(null);
@@ -386,6 +390,34 @@ export function ShareForm({
             })}
           </div>
         </>
+      )}
+
+      {people.length > 1 && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={friendsPick}
+          onClick={() => onFriendsPick(!friendsPick)}
+          className="-mx-2 mt-5 flex w-[calc(100%_+_16px)] items-center justify-between gap-4 rounded-[8px] px-2 py-2 text-left transition-colors duration-150 hover:bg-ink/5"
+        >
+          <span className="min-w-0">
+            <span className="block text-[17px] leading-6 font-medium">Teman pilih sendiri yang dimakan</span>
+            <span className="block text-[15px] leading-5 text-ink/70">
+              Mereka ketuk pesanannya di link, tagihanmu ikut berubah.
+            </span>
+          </span>
+          <span
+            aria-hidden
+            className={cx(
+              "flex h-7 w-12 flex-none items-center rounded-full p-1 transition-colors duration-150",
+              friendsPick ? "bg-ink" : "bg-ink/30",
+            )}
+          >
+            <span
+              className={cx("size-5 rounded-full bg-paper transition-transform duration-150", friendsPick && "translate-x-5")}
+            />
+          </span>
+        </button>
       )}
 
       <label htmlFor={`${id}tr`} className="cap mt-6 block">

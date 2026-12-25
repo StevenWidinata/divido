@@ -47,6 +47,11 @@ export const SessionSchema = z.object({
     .nullable()
     .optional(),
   paid: z.array(id).max(30).optional(),
+  friendsPick: z.boolean().optional(),
+  picksApplied: z
+    .record(id, z.string().max(40))
+    .refine((a) => Object.keys(a).length <= 60)
+    .optional(),
 });
 
 export const SaveBody = z.object({ session: SessionSchema });

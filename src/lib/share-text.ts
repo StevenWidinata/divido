@@ -20,6 +20,7 @@ export function shareText({
   payer,
   transferInfo,
   link,
+  friendsPick,
 }: {
   bill: Bill;
   split: SplitResult;
@@ -27,6 +28,8 @@ export function shareText({
   transferInfo: string;
   /** the shared page where friends see their part and tick it as paid */
   link?: string | null;
+  /** friends still have to pick what they ate, on that page */
+  friendsPick?: boolean;
 }) {
   const cur = bill.currency;
   const out: string[] = [];
@@ -38,6 +41,17 @@ export function shareText({
     }`,
   );
   out.push("");
+
+  // Amounts mean nothing until people have picked, so ask for that first.
+  const asking = !!friendsPick && !!link && split.mode === "items" && split.unassigned.length > 0;
+  if (asking) {
+    out.push(`Buka link ini, pilih namamu, lalu ketuk yang kamu makan. Bagianmu langsung kehitung: ${link}`);
+    if (payer && split.shares.length > 1) {
+      out.push("");
+      out.push(`Transfer ke ${payer.name}${transferInfo.trim() ? `: ${transferInfo.trim()}` : ""}`);
+    }
+    return out.join("\n").replace(/\u00a0/g, " ");
+  }
 
   for (const share of split.shares) {
     const paid = payer?.id === share.person.id ? " (sudah bayar ke kasir)" : "";

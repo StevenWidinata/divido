@@ -1,3 +1,4 @@
+import type { Picks } from "./picks";
 import type { SharedBill, Snapshot } from "./shared";
 
 export class ShareError extends Error {
@@ -56,6 +57,11 @@ export function fetchShared(slug: string) {
 
 export function markPaid(slug: string, personId: string, paid: boolean) {
   return call<void>(`/api/bills/${slug}/paid`, json({ personId, paid }));
+}
+
+/** Save everything one person picked; returns the bill with the new amounts. */
+export function savePicks(slug: string, personId: string, picks: Picks) {
+  return call<SharedBill>(`/api/bills/${slug}/picks`, json({ personId, picks }));
 }
 
 export function shareUrl(slug: string) {

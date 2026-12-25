@@ -16,6 +16,10 @@ export type Session = {
   roundTo: RoundTo;
   /** set once the bill has been shared by link; the token lets this browser update it */
   share?: { slug: string; editToken: string } | null;
+  /** friends may pick their own food from the shared link */
+  friendsPick?: boolean;
+  /** person id -> time of their latest picks already taken into `assignments` */
+  picksApplied?: Record<string, string>;
   /** who has transferred, as ticked on this device; a shared link keeps its own list */
   paid?: string[];
 };

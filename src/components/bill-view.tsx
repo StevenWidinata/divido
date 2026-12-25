@@ -1,18 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Camera, Check, ChevronLeft, Minus, Pencil, Plus, Send } from "lucide-react";
-import { BigButton, Mark, PAGE, PaidLine, Rolling, Segment, Sheet, Stamp, cx } from "./ui";
+import { AlertTriangle, Camera, Check, ChevronLeft, Pencil, Plus, Send } from "lucide-react";
+import { ItemLine } from "./item-line";
+import { BigButton, PAGE, PaidLine, Rolling, Segment, Sheet, Stamp, cx } from "./ui";
 import { ChargeForm, ItemForm, MerchantForm, PersonForm, ShareForm, TotalForm } from "./sheets";
 import { billTotals, newId, type Bill } from "@/lib/bill";
 import { amount, money } from "@/lib/money";
 import { MAX_PEOPLE, nextDefaultName, personColor, type Person } from "@/lib/people";
-import { isWholeUnit } from "@/lib/receipt";
+import { mergePicks } from "@/lib/picks";
 import type { Session } from "@/lib/session";
 import { shareText } from "@/lib/share-text";
 import { buildSnapshot } from "@/lib/shared";
 import { ShareError, createShare, fetchShared, markPaid, shareUrl, updateShare } from "@/lib/shared-client";
-import { canServeAll, computeSplit, countOwners, servings, type SplitResult } from "@/lib/split";
+import { canServeAll, computeSplit, type SplitResult } from "@/lib/split";
 
 const shortFmt = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -202,6 +203,7 @@ export function BillView({
       ]}
     />
   );
+  const pickedCount = people.filter((p) => session.picksApplied?.[p.id]).length;
   /* What to do now, or the answer when there is nothing left to do. */
   const lead = equal ? (
     <div>
@@ -217,6 +219,11 @@ export function BillView({
         <p className={cx("text-[15px] leading-5", unassignedCount > 0 ? "text-warn" : "text-ink/80")}>
           {unassignedCount > 0 ? `${unassignedCount} item belum habis dibagi` : "Semua item sudah habis dibagi"}
         </p>
+        {session.friendsPick && session.share && (
+          <p className="text-[15px] leading-5 text-ink/80">
+            {pickedCount} dari {people.length} orang sudah pilih lewat link
+          </p>
+        )}
       </div>
       <button
         type="button"
@@ -504,12 +511,14 @@ export function BillView({
           transferInfo={transferInfo}
           onPayer={(id) => patch({ payerId: id })}
           onRound={(r) => patch({ roundTo: r })}
+          friendsPick={!!session.friendsPick && !equal}
+          onFriendsPick={(on) => patch(on ? { friendsPick: true, mode: "items" } : { friendsPick: false })}
           onTransfer={onTransfer}
           link={shared.link}
           linkState={shared.state}
           linkError={shared.error}
           onRetryLink={shared.ensure}
-          getText={() => shareText({ bill, split, payer, transferInfo, link: shared.link })}
+          getText={() => shareText({ bill, split, payer, transferInfo, link: shared.link, friendsPick: session.friendsPick })}
         />
       </Sheet>
     </>
@@ -595,191 +604,6 @@ function PenTray({
   );
 }
 
-const STEP =
-  "grid size-11 place-items-center rounded-[8px] transition-colors duration-150 -outline-offset-2 enabled:hover:bg-ink/8 disabled:text-ink/30";
-
-/**
- * A line on the receipt. With a pen in hand, tapping marks it, or takes one
- * serving when the line has several; otherwise tapping corrects it.
- */
-function ItemLine({
-  item,
-  currency,
-  people,
-  owners,
-  activeId,
-  onToggle,
-  onServe,
-  onServeAll,
-  onEdit,
-}: {
-  item: Bill["items"][number];
-  currency: string;
-  people: Person[];
-  owners: string[];
-  activeId: string | null;
-  onToggle: () => void;
-  onServe: (change: 1 | -1) => void;
-  onServeAll: () => void;
-  onEdit: () => void;
-}) {
-  const name = item.name || "Item";
-  const price = amount(item.lineTotal, currency);
-  const label = (
-    <>
-      {item.quantity !== 1 && `${fmtQty(item.quantity)}x `}
-      {name}
-    </>
-  );
-
-  const editButton = (
-    <button
-      type="button"
-      onClick={onEdit}
-      aria-label={`Ubah ${name}`}
-      className="-mr-2 grid size-11 flex-none place-items-center rounded-[6px] text-ink/70 transition-colors duration-150 hover:text-ink"
-    >
-      <Pencil aria-hidden className="size-4" strokeWidth={1.75} />
-    </button>
-  );
-
-  if (activeId === null) {
-    return (
-      <li>
-        <button
-          type="button"
-          onClick={onEdit}
-          aria-label={`Ubah ${name}, ${price}`}
-          className="-mx-2 flex min-h-11 w-[calc(100%_+_16px)] items-center gap-3 rounded-[6px] px-2 py-2 text-left text-[17px] leading-[22px] transition-colors duration-150 hover:bg-ink/5"
-        >
-          <span className="min-w-0 flex-1 break-words">{label}</span>
-          <span className="flex-none">{price}</span>
-        </button>
-      </li>
-    );
-  }
-
-  const mine = owners.includes(activeId);
-  const total = servings(item);
-  if (total > 1) {
-    const counts = countOwners(item, owners);
-    const taken = owners.length;
-    const myCount = counts.get(activeId) ?? 0;
-    const who = people.find((p) => p.id === activeId)?.name ?? "";
-    // Everything is handed out: someone new can still join in, but nobody can take more.
-    const without = canServeAll(item, owners, people.map((p) => p.id)).length;
-    const canTake = taken < total || myCount === 0;
-    const each = (parts: number) => amount(roundUnit(item.lineTotal / parts, currency), currency);
-    return (
-      <li data-on={mine} className="marked my-1 py-2">
-        <div className="flex items-center">
-          <button
-            type="button"
-            onClick={() => canTake && onServe(1)}
-            aria-disabled={!canTake}
-            aria-label={`${name}, ${each(total)} per porsi, ${taken} dari ${total} diambil. Tambah 1 untuk ${who}`}
-            className="min-h-11 min-w-0 flex-1 rounded-[6px] text-left"
-          >
-            <span className="flex items-baseline gap-3 text-[17px] leading-[22px]">
-              <span className="min-w-0 flex-1 break-words">{label}</span>
-              <span className="flex-none">{price}</span>
-            </span>
-            <span className="block text-[15px] leading-5 text-ink/70">{each(total)} per porsi</span>
-          </button>
-          {editButton}
-        </div>
-        <div className="flex min-h-11 items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[15px] leading-5 text-ink/70">
-            {[...counts].map(([id, count]) => {
-              const i = people.findIndex((p) => p.id === id);
-              return (
-                <span key={id} className="flex items-center gap-1">
-                  <Mark name={people[i].name} index={i} size={22} />
-                  <span className="sr-only">{people[i].name} </span>
-                  {count > 1 && `${count}x`}
-                </span>
-              );
-            })}
-            <span>
-              {taken === 0
-                ? "Belum diambil, dibagi ke semua"
-                : taken < total
-                  ? `Sisa ${total - taken}, dibagi ke semua`
-                  : taken === total
-                    ? "Habis dibagi"
-                    : `${total} porsi dibagi ${taken}, masing-masing ${each(taken)}`}
-            </span>
-          </div>
-          <div role="group" aria-label={`${name} untuk ${who}`} className="flex flex-none items-center rounded-[8px] bg-ink/8">
-            <button
-              type="button"
-              onClick={() => onServe(-1)}
-              disabled={myCount === 0}
-              aria-label={`Kurangi 1 ${name}`}
-              className={STEP}
-            >
-              <Minus aria-hidden className="size-4" strokeWidth={2} />
-            </button>
-            <span aria-live="polite" className="min-w-6 text-center text-[17px] font-semibold">
-              {myCount}
-            </span>
-            <button type="button" onClick={() => onServe(1)} disabled={!canTake} aria-label={`Tambah 1 ${name}`} className={STEP}>
-              <Plus aria-hidden className="size-4" strokeWidth={2} />
-            </button>
-          </div>
-        </div>
-        {without > 1 && (
-          <button
-            type="button"
-            onClick={onServeAll}
-            aria-label={`${taken === 0 ? "Satu untuk semua" : "Satu untuk yang belum"}, ${name}`}
-            className="mt-1 h-11 rounded-[8px] bg-ink/8 px-4 text-[15px] font-medium transition-colors duration-150 hover:bg-ink/12"
-          >
-            {taken === 0 ? "Satu untuk semua" : "Satu untuk yang belum"}
-          </button>
-        )}
-      </li>
-    );
-  }
-
-  return (
-    <li data-on={mine} className="marked my-1 flex items-center">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-pressed={mine}
-        className="min-h-[60px] min-w-0 flex-1 rounded-[6px] py-2 text-left"
-      >
-        <span className="flex items-baseline gap-3 text-[17px] leading-[22px]">
-          <span className="min-w-0 flex-1 break-words">{label}</span>
-          <span className="flex-none">{price}</span>
-        </span>
-        <span className="mt-1 flex min-h-[22px] flex-wrap items-center gap-x-2 gap-y-1 text-[15px] leading-5 text-ink/70">
-          {owners.length === 0 ? (
-            "Belum dipilih, dibagi ke semua"
-          ) : (
-            <span className="flex flex-wrap gap-0.5">
-              {owners.map((id) => {
-                const i = people.findIndex((p) => p.id === id);
-                return (
-                  <span key={id}>
-                    <Mark name={people[i].name} index={i} size={22} />
-                    <span className="sr-only">{people[i].name} </span>
-                  </span>
-                );
-              })}
-            </span>
-          )}
-          {owners.length > 1 && (
-            <span>masing-masing {amount(roundUnit(item.lineTotal / owners.length, currency), currency)}</span>
-          )}
-        </span>
-      </button>
-      {editButton}
-    </li>
-  );
-}
-
 function AddLine({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (
     <button
@@ -791,12 +615,6 @@ function AddLine({ onClick, children }: { onClick: () => void; children: React.R
       {children}
     </button>
   );
-}
-
-const roundUnit = (n: number, currency: string) => (isWholeUnit(currency) ? Math.round(n) : n);
-
-function fmtQty(q: number) {
-  return Number.isInteger(q) ? String(q) : q.toFixed(2).replace(".", ",");
 }
 
 type LinkState = "none" | "creating" | "ready" | "error";
@@ -857,7 +675,8 @@ function useSharedBill(
     return () => clearTimeout(t);
   }, [share, snapshotKey, setSession]);
 
-  // Who has paid: on open, when the tab comes back, and every 20 seconds.
+  // Who has paid and what friends picked: on open, when the tab comes back, and every so often.
+  const every = session.friendsPick ? 8000 : 20000;
   useEffect(() => {
     if (!share) return;
     let alive = true;
@@ -868,8 +687,9 @@ function useSharedBill(
           if (!alive) return;
           setPaid(b.paid);
           // Keep this device's copy too, so history still knows after the link expires.
-          setSession((s) => {
-            if (!s) return s;
+          setSession((prev) => {
+            if (!prev) return prev;
+            const s = mergePicks(prev, b.picks);
             const same = (s.paid ?? []).length === b.paid.length && b.paid.every((id) => s.paid?.includes(id));
             return same ? s : { ...s, paid: b.paid };
           });
@@ -877,14 +697,14 @@ function useSharedBill(
         .catch(() => undefined);
     };
     load();
-    const t = setInterval(load, 20000);
+    const t = setInterval(load, every);
     document.addEventListener("visibilitychange", load);
     return () => {
       alive = false;
       clearInterval(t);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [share, setSession]);
+  }, [share, setSession, every]);
 
   /** Tick someone on the shared link; shown at once, undone if the server refuses. */
   const setPaidFor = useCallback(

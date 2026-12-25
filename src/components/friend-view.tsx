@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, Copy } from "lucide-react";
+import { ItemLine } from "./item-line";
 import { BRAND, BigButton, Mark, PAGE, PaidLine, Rolling, Shell, Stamp, cx } from "./ui";
 import { amount, money } from "@/lib/money";
 import { personColor } from "@/lib/people";
+import { applyPicks, openItems, pickableItems, snapshotAssignments, type Picks } from "@/lib/picks";
 import type { SharedBill } from "@/lib/shared";
-import { ShareError, fetchShared, markPaid } from "@/lib/shared-client";
+import { ShareError, fetchShared, markPaid, savePicks } from "@/lib/shared-client";
 
 const dateFmt = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long" });
 
@@ -90,6 +92,12 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Taps show at once and are saved one request at a time; the last state always wins.
+  const [draft, setDraft] = useState<Picks | null>(null);
+  const waiting = useRef<{ personId: string; picks: Picks } | null>(null);
+  const saving = useRef(false);
+  const edits = useRef(0);
+
   const s = bill.snapshot;
   const cur = s.currency;
   const payer = s.people.find((p) => p.id === s.payerId) ?? null;
@@ -121,6 +129,7 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
   const forgetMe = () => {
     setMeId(null);
     setError(null);
+    setDraft(null);
     try {
       localStorage.removeItem(meKey(slug));
     } catch {
@@ -130,8 +139,12 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
 
   const refresh = useCallback(() => {
     if (document.visibilityState !== "visible") return;
+    const before = edits.current;
     fetchShared(slug)
-      .then(setBill)
+      .then((b) => {
+        // An answer from before the latest tap would undo it on screen.
+        if (!saving.current && edits.current === before) setBill(b);
+      })
       .catch(() => undefined);
   }, [slug]);
 
@@ -159,10 +172,55 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
     }
   };
 
+  const sendPicks = async () => {
+    if (saving.current) return;
+    saving.current = true;
+    setError(null);
+    try {
+      while (waiting.current) {
+        const sending = waiting.current;
+        const saved = await savePicks(slug, sending.personId, sending.picks);
+        if (waiting.current === sending) {
+          waiting.current = null;
+          setBill(saved);
+          setDraft(null);
+        }
+      }
+    } catch (e) {
+      waiting.current = null;
+      setDraft(null);
+      setError(e instanceof ShareError ? e.message : "Pilihanmu gagal disimpan. Coba lagi.");
+    } finally {
+      saving.current = false;
+    }
+  };
+
+  const items = pickableItems(s);
+  const picking = !!items && !!me && !bill.paid.includes(me.id);
+  const saved = items ? snapshotAssignments(items) : {};
+  const assignments = items && me && draft ? applyPicks(saved, items, me.id, draft) : saved;
+  const open = items ? openItems(items, assignments).length : 0;
+  const pickedAny = !!me && Object.values(assignments).some((o) => o.includes(me.id));
+
+  /** Set how many servings of an item are mine. */
+  const pick = (itemId: string, change: (n: number) => number) => {
+    if (!me || !items) return;
+    const mine =
+      waiting.current?.personId === me.id
+        ? waiting.current.picks
+        : Object.fromEntries(items.map((i) => [i.id, (saved[i.id] ?? []).filter((id) => id === me.id).length]));
+    const picks = { ...mine, [itemId]: Math.max(0, change(mine[itemId] ?? 0)) };
+    edits.current += 1;
+    waiting.current = { personId: me.id, picks };
+    setDraft(picks);
+    void sendPicks();
+  };
+
   const debtTotal = owing.reduce((a, p) => a + p.amount, 0);
   const collected = owing.filter((p) => bill.paid.includes(p.id)).reduce((a, p) => a + p.amount, 0);
   const owes = !!me && !meIsPayer;
-  const canPay = owes && !iPaid;
+  // Nothing picked and food still open: picking comes before paying.
+  const canPay = owes && !iPaid && !(picking && open > 0 && !pickedAny);
   const meIndex = me ? s.people.indexOf(me) : 0;
   // Older links don't say which item a line belongs to: match those by name, and
   // leave a name that appears twice unmarked.
@@ -177,6 +235,108 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
       <Check aria-hidden className="size-5" strokeWidth={2} />
       Saya sudah transfer
     </BigButton>
+  );
+
+  const everyone = me && s.people.length > 1 && (
+              <section aria-labelledby="everyone" className={picking ? "mt-8" : undefined}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 id="everyone" className="cap">
+                    {meIsPayer ? "Centang yang sudah transfer" : "Semua orang"}
+                  </h2>
+                  {payer && (
+                    <p className="flex-none text-[15px]">
+                      {paidCount} dari {owing.length}
+                      {!meIsPayer && " sudah transfer"}
+                    </p>
+                  )}
+                </div>
+                <ul className="gls mt-3 divide-y divide-ink/10 rounded-[12px] px-4 md:px-5">
+                  {s.people.map((p, i) => (
+                    <PaidLine
+                      key={p.id}
+                      name={p.name}
+                      index={i}
+                      value={amount(p.amount, cur)}
+                      isPayer={p.id === payer?.id}
+                      paid={bill.paid.includes(p.id)}
+                      me={p.id === meId}
+                      disabled={busy}
+                      onToggle={meIsPayer ? () => togglePaid(p.id, !bill.paid.includes(p.id)) : undefined}
+                    />
+                  ))}
+                </ul>
+                {s.over > 0 && (
+                  <p className="mt-3 text-[15px] leading-[22px] text-ink/80">
+                    Tiap bagian dibulatkan ke atas per {money(s.roundTo, cur)}, jadi terkumpul {money(s.over, cur)} lebih.
+                  </p>
+                )}
+              </section>
+            );
+
+  const receipt = (
+    <section
+              aria-label="Rincian struk"
+              className={cx("receipt", me && !picking && "mt-8")}
+              style={{ "--pen": personColor(meIndex) } as React.CSSProperties}
+            >
+              <div className="paper px-5 pt-4 pb-6 md:px-7">
+                <h2 className="cap pb-2">{picking ? "Ketuk yang kamu makan" : me && s.mode === "items" ? "Yang kamu makan" : "Rincian struk"}</h2>
+                <ul>
+                  {picking &&
+                    items.map((it) => (
+                      <ItemLine
+                        key={it.id}
+                        item={it}
+                        currency={cur}
+                        people={s.people}
+                        owners={(assignments[it.id] ?? []).filter((id) => s.people.some((p) => p.id === id))}
+                        activeId={me.id}
+                        onToggle={() => pick(it.id, (n) => (n > 0 ? 0 : 1))}
+                        onServe={(change) => pick(it.id, (n) => n + change)}
+                      />
+                    ))}
+                  {(picking ? [] : s.items).map((it, i) => {
+                    const mine = myLines(it.name, i);
+                    const note = mine.map(portionNote).filter(Boolean).join(", ");
+                    return (
+                      <li
+                        key={i}
+                        data-on={mine.length > 0}
+                        className="marked my-1 flex min-h-10 items-center gap-3 py-2 text-[17px] leading-[22px]"
+                      >
+                        <span className="min-w-0 flex-1 break-words">
+                          {it.quantity !== 1 && `${it.quantity}x `}
+                          {it.name}
+                          {note && <span className="block text-[15px] leading-5 text-ink/70">{note}</span>}
+                        </span>
+                        <span className="flex-none">{amount(it.lineTotal, cur)}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {s.charges.length > 0 && (
+                  <ul className="mt-2 border-t border-dashed border-ink/40 pt-2 text-[16px] leading-8 text-ink/70">
+                    {s.charges.map((c, i) => (
+                      <li key={i} className="flex justify-between gap-3">
+                        <span className="min-w-0 break-words">{c.label}</span>
+                        <span className="flex-none">{amount(c.amount, cur)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-2 flex items-center justify-between border-t border-dashed border-ink/40 pt-3">
+                  <span className="text-[18px] font-semibold">Total</span>
+                  <span className="font-narrow text-[34px] leading-9 font-bold [font-variant-numeric:proportional-nums]">
+                    {money(s.total, cur)}
+                  </span>
+                </p>
+                {me && s.mode === "items" && (
+                  <p className="mt-2 text-[15px] leading-5 text-ink/70">
+                    Pajak, service dan diskon dibagi sesuai pesanan masing-masing
+                  </p>
+                )}
+              </div>
+            </section>
   );
 
   return (
@@ -235,6 +395,12 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
                     {meIsPayer ? "Sudah masuk ke kamu" : payer ? `Bayar ke ${payer.name}` : "Bagian kamu"}
                   </p>
                   <Rolling text={money(meIsPayer ? collected : me.amount, cur)} className="figure mt-1" />
+                  {picking && open > 0 && (
+                    <p className="mt-2 text-[16px] leading-[22px] text-warn">
+                      {pickedAny ? "" : "Ketuk dulu yang kamu makan. "}
+                      Angka sementara: {open} item belum habis dibagi.
+                    </p>
+                  )}
                   {meIsPayer && (
                     <p className="mt-1 text-[16px] leading-5 text-ink/70">
                       dari {money(debtTotal, cur)}, {paidCount} dari {owing.length} orang
@@ -282,92 +448,9 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
           </div>
 
           <div className="mt-8 min-w-0 md:mt-0">
-            {me && s.people.length > 1 && (
-              <section aria-labelledby="everyone">
-                <div className="flex items-baseline justify-between gap-3">
-                  <h2 id="everyone" className="cap">
-                    {meIsPayer ? "Centang yang sudah transfer" : "Semua orang"}
-                  </h2>
-                  {payer && (
-                    <p className="flex-none text-[15px]">
-                      {paidCount} dari {owing.length}
-                      {!meIsPayer && " sudah transfer"}
-                    </p>
-                  )}
-                </div>
-                <ul className="gls mt-3 divide-y divide-ink/10 rounded-[12px] px-4 md:px-5">
-                  {s.people.map((p, i) => (
-                    <PaidLine
-                      key={p.id}
-                      name={p.name}
-                      index={i}
-                      value={amount(p.amount, cur)}
-                      isPayer={p.id === payer?.id}
-                      paid={bill.paid.includes(p.id)}
-                      me={p.id === meId}
-                      disabled={busy}
-                      onToggle={meIsPayer ? () => togglePaid(p.id, !bill.paid.includes(p.id)) : undefined}
-                    />
-                  ))}
-                </ul>
-                {s.over > 0 && (
-                  <p className="mt-3 text-[15px] leading-[22px] text-ink/80">
-                    Tiap bagian dibulatkan ke atas per {money(s.roundTo, cur)}, jadi terkumpul {money(s.over, cur)} lebih.
-                  </p>
-                )}
-              </section>
-            )}
-
-            <section
-              aria-label="Rincian struk"
-              className={cx("receipt", me && "mt-8")}
-              style={{ "--pen": personColor(meIndex) } as React.CSSProperties}
-            >
-              <div className="paper px-5 pt-4 pb-6 md:px-7">
-                <h2 className="cap pb-2">{me && s.mode === "items" ? "Yang kamu makan" : "Rincian struk"}</h2>
-                <ul>
-                  {s.items.map((it, i) => {
-                    const mine = myLines(it.name, i);
-                    const note = mine.map(portionNote).filter(Boolean).join(", ");
-                    return (
-                      <li
-                        key={i}
-                        data-on={mine.length > 0}
-                        className="marked my-1 flex min-h-10 items-center gap-3 py-2 text-[17px] leading-[22px]"
-                      >
-                        <span className="min-w-0 flex-1 break-words">
-                          {it.quantity !== 1 && `${it.quantity}x `}
-                          {it.name}
-                          {note && <span className="block text-[15px] leading-5 text-ink/70">{note}</span>}
-                        </span>
-                        <span className="flex-none">{amount(it.lineTotal, cur)}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {s.charges.length > 0 && (
-                  <ul className="mt-2 border-t border-dashed border-ink/40 pt-2 text-[16px] leading-8 text-ink/70">
-                    {s.charges.map((c, i) => (
-                      <li key={i} className="flex justify-between gap-3">
-                        <span className="min-w-0 break-words">{c.label}</span>
-                        <span className="flex-none">{amount(c.amount, cur)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="mt-2 flex items-center justify-between border-t border-dashed border-ink/40 pt-3">
-                  <span className="text-[18px] font-semibold">Total</span>
-                  <span className="font-narrow text-[34px] leading-9 font-bold [font-variant-numeric:proportional-nums]">
-                    {money(s.total, cur)}
-                  </span>
-                </p>
-                {me && s.mode === "items" && (
-                  <p className="mt-2 text-[15px] leading-5 text-ink/70">
-                    Pajak, service dan diskon dibagi sesuai pesanan masing-masing
-                  </p>
-                )}
-              </div>
-            </section>
+            {/* While picking, the receipt is what people came for. */}
+            {picking ? receipt : everyone}
+            {picking ? everyone : receipt}
 
             <Link
               href="/"
