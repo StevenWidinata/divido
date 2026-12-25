@@ -54,17 +54,21 @@ export function ItemForm({
   const [name, setName] = useState(item.name);
   const [qty, setQty] = useState(String(item.quantity));
   const [total, setTotal] = useState(item.lineTotal ? amount(item.lineTotal, currency) : "");
+  const q = Number(qty.replace(",", "."));
+  const lineTotal = parseAmount(total, currency) ?? 0;
+  const several = Number.isFinite(q) && q > 1 && lineTotal > 0;
+  const unit = amount(lineTotal / q, currency);
+  const exact = several && Math.abs((parseAmount(unit, currency) ?? 0) * q - lineTotal) < 0.005;
   return (
     <form
       className="mt-5"
       onSubmit={(e) => {
         e.preventDefault();
-        const q = Number(qty.replace(",", "."));
         onSave({
           ...item,
           name: name.trim() || "Item",
           quantity: Number.isFinite(q) && q > 0 ? q : 1,
-          lineTotal: parseAmount(total, currency) ?? 0,
+          lineTotal,
         });
       }}
     >
@@ -85,9 +89,14 @@ export function ItemForm({
             inputMode="numeric"
             placeholder="25.000"
             autoComplete="off"
+            aria-describedby={`${id}h`}
           />
         </div>
       </div>
+      <p id={`${id}h`} className="mt-2 min-h-5 text-[15px] leading-5 text-ink/70">
+        {several &&
+          (exact ? `${qty.trim()} x ${unit} = ${amount(lineTotal, currency)}` : `Sekitar ${unit} per porsi`)}
+      </p>
       <Actions onRemove={onRemove} />
     </form>
   );

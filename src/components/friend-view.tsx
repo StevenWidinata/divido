@@ -164,11 +164,13 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
   const owes = !!me && !meIsPayer;
   const canPay = owes && !iPaid;
   const meIndex = me ? s.people.indexOf(me) : 0;
-  // Lines are matched by name, so a name that appears twice is left unmarked.
-  const myLines = (name: string) =>
-    me && s.mode === "items" && s.items.filter((it) => it.name === name).length === 1
-      ? me.lines.filter((l) => l.name === name)
-      : [];
+  // Older links don't say which item a line belongs to: match those by name, and
+  // leave a name that appears twice unmarked.
+  const myLines = (name: string, at: number) => {
+    if (!me || s.mode !== "items") return [];
+    const unique = s.items.filter((it) => it.name === name).length === 1;
+    return me.lines.filter((l) => (l.item === undefined ? unique && l.name === name : l.item === at));
+  };
 
   const payButton = me && (
     <BigButton onClick={() => togglePaid(me.id, true)} disabled={busy}>
@@ -325,7 +327,7 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
                 <h2 className="cap pb-2">{me && s.mode === "items" ? "Yang kamu makan" : "Rincian struk"}</h2>
                 <ul>
                   {s.items.map((it, i) => {
-                    const mine = myLines(it.name);
+                    const mine = myLines(it.name, i);
                     const note = mine.map(portionNote).filter(Boolean).join(", ");
                     return (
                       <li

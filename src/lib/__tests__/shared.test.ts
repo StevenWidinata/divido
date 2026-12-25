@@ -27,6 +27,13 @@ describe("shared snapshot", () => {
     const snap = buildSnapshot(long, computeSplit(long), "x".repeat(300));
     expect(SnapshotSchema.safeParse(snap).success).toBe(true);
   });
+  it("tells two items with the same name apart", () => {
+    const bill = { ...SAMPLE_BILL, items: SAMPLE_BILL.items.map((i) => ({ ...i, name: "Es Teh" })) };
+    const s = { ...session, bill };
+    const snap = buildSnapshot(s, computeSplit(s), "");
+    expect(SnapshotSchema.safeParse(snap).success).toBe(true);
+    expect(snap.people.map((p) => p.lines.map((l) => l.item))).toEqual([[0, 3], [0, 3], [1, 3], [2, 4]]);
+  });
   it("rejects unknown shapes", () => {
     expect(SnapshotSchema.safeParse({ v: 2 }).success).toBe(false);
   });

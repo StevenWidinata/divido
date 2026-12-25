@@ -30,6 +30,8 @@ export const SnapshotSchema = z.object({
           .array(
             z.object({
               name: z.string().max(120),
+              /** position in `items`; missing on links made before this existed */
+              item: z.number().int().min(0).max(149).optional(),
               sharedBy: z.number().int().min(1).max(200),
               count: z.number().int().min(1).max(100).optional(),
               parts: z.number().int().min(1).max(200).optional(),
@@ -58,6 +60,7 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s);
 
 export function buildSnapshot(session: Session, split: SplitResult, transferInfo: string): Snapshot {
   const { bill } = session;
+  const position = new Map(bill.items.map((i, at) => [i.id, at]));
   return {
     v: 1,
     merchant: bill.merchant ? clip(bill.merchant, 120) : null,
@@ -75,6 +78,7 @@ export function buildSnapshot(session: Session, split: SplitResult, transferInfo
       amount: s.amount,
       lines: s.lines.map((l) => ({
         name: clip(l.name || "Item", 120),
+        item: position.get(l.itemId),
         sharedBy: l.sharedBy,
         ...(l.count ? { count: l.count } : {}),
         ...(l.parts ? { parts: l.parts } : {}),

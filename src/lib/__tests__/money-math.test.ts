@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkReceipt, type Receipt } from "../receipt";
-import { allocate, computeSplit, withPortions } from "../split";
+import { allocate, canServeAll, computeSplit, withPortions } from "../split";
 import { shareText } from "../share-text";
 import type { Bill } from "../bill";
 import type { Person } from "../people";
@@ -167,6 +167,15 @@ describe("computeSplit, several servings on one line", () => {
       for (const [i, sh] of r.shares.entries()) expect(sh.exact).toBeCloseTo(i < k ? 140000 / k : 0, 4);
       expect(withPortions(s)).toBe(s);
     }
+  });
+  it("offers one each only when there is enough for everyone without one", () => {
+    const ids = (n: number) => people(n).map((p) => p.id);
+    const item = tea.items[0];
+    expect(canServeAll(item, [], ids(7))).toEqual(ids(7));
+    expect(canServeAll(item, [], ids(8))).toEqual([]);
+    expect(canServeAll(item, ["p0", "p0"], ids(6))).toEqual(["p1", "p2", "p3", "p4", "p5"]);
+    expect(canServeAll(item, ["p0", "p0"], ids(7))).toEqual([]);
+    expect(canServeAll({ quantity: 1 }, [], ids(1))).toEqual([]);
   });
   it("says how many each person had in the message", () => {
     const r = run(["p0", "p0", "p1"], 2);

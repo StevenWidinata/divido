@@ -12,7 +12,7 @@ import type { Session } from "@/lib/session";
 import { shareText } from "@/lib/share-text";
 import { buildSnapshot } from "@/lib/shared";
 import { ShareError, createShare, fetchShared, markPaid, shareUrl, updateShare } from "@/lib/shared-client";
-import { computeSplit, countOwners, servings, type SplitResult } from "@/lib/split";
+import { canServeAll, computeSplit, countOwners, servings, type SplitResult } from "@/lib/split";
 
 const shortFmt = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -100,6 +100,12 @@ export function BillView({
     if (change === -1 && last < 0) return;
     const next = change === 1 ? [...owners, active.id] : owners.filter((_, i) => i !== last);
     patch({ assignments: { ...assignments, [itemId]: next } });
+  };
+
+  /** One serving for everyone who has none yet. */
+  const serveAll = (item: Bill["items"][number]) => {
+    const owners = (assignments[item.id] ?? []).filter((id) => indexOf(id) >= 0);
+    patch({ assignments: { ...assignments, [item.id]: [...owners, ...canServeAll(item, owners, people.map((p) => p.id))] } });
   };
 
   const addPerson = () => {
@@ -311,6 +317,7 @@ export function BillView({
                         activeId={equal ? null : active.id}
                         onToggle={() => toggle(item.id)}
                         onServe={(change) => serve(item.id, change)}
+                        onServeAll={() => serveAll(item)}
                         onEdit={() => openEdit({ kind: "item", id: item.id })}
                       />
                     ))}
@@ -603,6 +610,7 @@ function ItemLine({
   activeId,
   onToggle,
   onServe,
+  onServeAll,
   onEdit,
 }: {
   item: Bill["items"][number];
@@ -612,6 +620,7 @@ function ItemLine({
   activeId: string | null;
   onToggle: () => void;
   onServe: (change: 1 | -1) => void;
+  onServeAll: () => void;
   onEdit: () => void;
 }) {
   const name = item.name || "Item";
@@ -658,6 +667,7 @@ function ItemLine({
     const myCount = counts.get(activeId) ?? 0;
     const who = people.find((p) => p.id === activeId)?.name ?? "";
     // Everything is handed out: someone new can still join in, but nobody can take more.
+    const without = canServeAll(item, owners, people.map((p) => p.id)).length;
     const canTake = taken < total || myCount === 0;
     const each = (parts: number) => amount(roundUnit(item.lineTotal / parts, currency), currency);
     return (
@@ -718,6 +728,16 @@ function ItemLine({
             </button>
           </div>
         </div>
+        {without > 1 && (
+          <button
+            type="button"
+            onClick={onServeAll}
+            aria-label={`${taken === 0 ? "Satu untuk semua" : "Satu untuk yang belum"}, ${name}`}
+            className="mt-1 h-11 rounded-[8px] bg-ink/8 px-4 text-[15px] font-medium transition-colors duration-150 hover:bg-ink/12"
+          >
+            {taken === 0 ? "Satu untuk semua" : "Satu untuk yang belum"}
+          </button>
+        )}
       </li>
     );
   }

@@ -29,6 +29,16 @@ export function countOwners(item: Pick<BillItem, "quantity">, owners: string[]):
 }
 
 /**
+ * Everyone who has none of a line yet, when there is a serving left for each of
+ * them; empty when they can't all get one.
+ */
+export function canServeAll(item: Pick<BillItem, "quantity">, owners: string[], people: string[]): string[] {
+  const total = servings(item);
+  const without = people.filter((id) => !owners.includes(id));
+  return total > 1 && owners.length + without.length <= total ? without : [];
+}
+
+/**
  * Bills saved before servings existed list each person once, sharing the whole
  * line. Give each of them enough servings to cover it, so nobody's amount changes.
  */
