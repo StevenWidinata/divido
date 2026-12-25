@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HistoryPage } from "./history";
 import type { Session } from "./session";
+import { withPortions } from "./split";
 import { ShareError, call } from "./shared-client";
 
 /**
@@ -99,7 +100,7 @@ export function listHistory(cursor: string | null) {
 
 export async function loadHistory(id: string) {
   const r = await authed<{ session: Session }>(`/api/history/${id}`, {}, false);
-  return r?.session ?? null;
+  return r?.session ? withPortions(r.session) : null;
 }
 
 export function deleteHistory(id: string) {

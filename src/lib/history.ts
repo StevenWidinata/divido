@@ -1,7 +1,7 @@
 import { z } from "zod/v4";
 import { billTotals } from "./bill";
 import type { Session } from "./session";
-import { computeSplit } from "./split";
+import { computeSplit, withPortions } from "./split";
 
 /**
  * Bill history. The browser sends its whole session; the server checks it
@@ -38,7 +38,8 @@ export const SessionSchema = z.object({
   }),
   people: z.array(z.object({ id, name: z.string().max(40) })).min(1).max(30),
   mode: z.enum(["equal", "items"]),
-  assignments: z.record(id, z.array(id).max(30)).refine((a) => Object.keys(a).length <= 150),
+  assignments: z.record(id, z.array(id).max(200)).refine((a) => Object.keys(a).length <= 150),
+  portions: z.boolean().optional(),
   payerId: id.nullable(),
   roundTo: z.union([z.literal(0), z.literal(100), z.literal(500), z.literal(1000)]),
   share: z
@@ -83,7 +84,8 @@ export function summarize(session: Session) {
     bill: session.bill,
     people: session.people,
     mode: session.mode,
-    assignments: session.assignments,
+    // A tab opened before servings existed still sends the old form.
+    assignments: withPortions(session).assignments,
     roundTo: session.roundTo,
   });
   const people: HistoryPerson[] = split.shares.map((s) => ({

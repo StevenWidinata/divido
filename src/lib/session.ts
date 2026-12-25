@@ -1,6 +1,6 @@
 import { uuid, type Bill } from "./bill";
 import { makePeople, resizePeople, type Person } from "./people";
-import type { Assignments, RoundTo, SplitMode } from "./split";
+import { withPortions, type Assignments, type RoundTo, type SplitMode } from "./split";
 
 /** Everything about one bill being split, kept between visits. */
 export type Session = {
@@ -10,6 +10,8 @@ export type Session = {
   people: Person[];
   mode: SplitMode;
   assignments: Assignments;
+  /** assignments count servings; missing on bills saved before that existed */
+  portions?: boolean;
   payerId: string | null;
   roundTo: RoundTo;
   /** set once the bill has been shared by link; the token lets this browser update it */
@@ -31,6 +33,7 @@ export function newSession(bill: Bill, count: number, previous: Person[] | null)
     people,
     mode: "equal",
     assignments: {},
+    portions: true,
     payerId: people[0]?.id ?? null,
     roundTo: 100,
   };
@@ -43,7 +46,7 @@ export function loadSession(): Session | null {
       const s = JSON.parse(raw) as Session;
       if (s?.bill && Array.isArray(s.bill.items) && Array.isArray(s.people) && s.people.length) {
         // Bills saved before history existed get their id now.
-        return typeof s.id === "string" && s.id ? s : { ...s, id: uuid() };
+        return withPortions(typeof s.id === "string" && s.id ? s : { ...s, id: uuid() });
       }
     }
     // Bills saved before names and per-item splitting existed.

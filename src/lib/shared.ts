@@ -27,8 +27,16 @@ export const SnapshotSchema = z.object({
         name: z.string().min(1).max(40),
         amount: money,
         lines: z
-          .array(z.object({ name: z.string().max(120), sharedBy: z.number().int().min(1).max(30) }))
-          .max(100),
+          .array(
+            z.object({
+              name: z.string().max(120),
+              sharedBy: z.number().int().min(1).max(200),
+              count: z.number().int().min(1).max(100).optional(),
+              parts: z.number().int().min(1).max(200).optional(),
+              rest: z.number().int().min(1).max(100).optional(),
+            }),
+          )
+          .max(300),
       }),
     )
     .min(1)
@@ -65,7 +73,13 @@ export function buildSnapshot(session: Session, split: SplitResult, transferInfo
       id: s.person.id,
       name: clip(s.person.name, 40) || "Teman",
       amount: s.amount,
-      lines: s.lines.map((l) => ({ name: clip(l.name || "Item", 120), sharedBy: l.sharedBy })),
+      lines: s.lines.map((l) => ({
+        name: clip(l.name || "Item", 120),
+        sharedBy: l.sharedBy,
+        ...(l.count ? { count: l.count } : {}),
+        ...(l.parts ? { parts: l.parts } : {}),
+        ...(l.rest ? { rest: l.rest } : {}),
+      })),
     })),
     items: bill.items.map((i) => ({
       name: clip(i.name || "Item", 120),

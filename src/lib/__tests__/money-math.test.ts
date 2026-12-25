@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkReceipt, type Receipt } from "../receipt";
-import { allocate, computeSplit } from "../split";
+import { allocate, computeSplit, withPortions } from "../split";
 import { shareText } from "../share-text";
 import type { Bill } from "../bill";
 import type { Person } from "../people";
@@ -123,6 +123,56 @@ describe("computeSplit, per item", () => {
       roundTo: 0,
     });
     expect(r.collected).toBe(54321);
+  });
+});
+
+describe("computeSplit, several servings on one line", () => {
+  // 7 iced teas for 140.000
+  const tea: Bill = { ...bill([140000], 140000), items: [{ id: "tea", name: "Es Teh", quantity: 7, lineTotal: 140000 }], charges: [] };
+  const run = (owners: string[], n = 7, b = tea) =>
+    computeSplit({ bill: b, people: people(n), mode: "items", assignments: { tea: owners }, roundTo: 0 });
+  const amounts = (r: ReturnType<typeof run>) => r.shares.map((s) => s.amount);
+
+  it("charges one glass each", () => {
+    const r = run(people(7).map((p) => p.id));
+    expect(amounts(r)).toEqual(Array(7).fill(20000));
+    expect(r.unassigned).toHaveLength(0);
+  });
+  it("charges two glasses to whoever had two", () => {
+    expect(amounts(run(["p0", "p0", "p1", "p2", "p3", "p4", "p5"]))).toEqual([40000, 20000, 20000, 20000, 20000, 20000, 0]);
+  });
+  it("splits only the glasses nobody took across everyone", () => {
+    const r = run(["p0", "p0", "p0", "p1", "p1"], 2);
+    expect(amounts(r)).toEqual([80000, 60000]);
+    expect(r.unassigned.map((i) => i.id)).toEqual(["tea"]);
+  });
+  it("divides the line when more people join than there are glasses", () => {
+    expect(amounts(run(people(8).map((p) => p.id), 8))).toEqual(Array(8).fill(17500));
+  });
+  it("always adds up to the total", () => {
+    for (let q = 1; q <= 9; q++) {
+      for (let taken = 0; taken <= q + 3; taken++) {
+        const b = { ...tea, printedTotal: 154321, items: [{ ...tea.items[0], quantity: q, lineTotal: 133333 }] };
+        const r = run(Array.from({ length: taken }, (_, i) => `p${(i * i) % 4}`), 4, b);
+        expect(r.collected).toBe(154321);
+        expect(r.shares.reduce((a, s) => a + s.itemsSubtotal, 0)).toBeCloseTo(133333, 4);
+      }
+    }
+  });
+  it("keeps the amounts of bills saved before servings existed", () => {
+    for (let k = 1; k <= 7; k++) {
+      const owners = people(k).map((p) => p.id);
+      const s = withPortions({ bill: tea, assignments: { tea: owners } as Record<string, string[]>, portions: undefined as boolean | undefined });
+      const r = run(s.assignments.tea);
+      for (const [i, sh] of r.shares.entries()) expect(sh.exact).toBeCloseTo(i < k ? 140000 / k : 0, 4);
+      expect(withPortions(s)).toBe(s);
+    }
+  });
+  it("says how many each person had in the message", () => {
+    const r = run(["p0", "p0", "p1"], 2);
+    const t = shareText({ bill: tea, split: r, payer: null, transferInfo: "" });
+    expect(t).toContain("- 2x Es Teh\n");
+    expect(t).toContain("- Es Teh, sisa 4 (1/2)");
   });
 });
 

@@ -1,12 +1,16 @@
 import type { Bill } from "./bill";
 import { money } from "./money";
 import type { Person } from "./people";
-import type { SplitResult } from "./split";
+import type { ShareLine, SplitResult } from "./split";
 
 const date = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" });
 
-function fraction(n: number) {
-  return n === 1 ? "" : ` (1/${n})`;
+/** "2x Es Teh", "Pizza (1/3)", or "Es Teh, sisa 4 (1/7)" for servings nobody took. */
+function lineText(l: ShareLine) {
+  const count = l.count && l.count > 1 ? `${l.count}x ` : "";
+  const rest = l.rest ? `, sisa ${l.rest}` : "";
+  const fraction = l.sharedBy === 1 ? "" : ` (${l.parts ?? 1}/${l.sharedBy})`;
+  return `${count}${l.name || "Item"}${rest}${fraction}`;
 }
 
 /** The message sent to the group chat. WhatsApp renders *text* as bold. */
@@ -40,7 +44,7 @@ export function shareText({
     out.push(`${share.person.name}: *${money(share.amount, cur)}*${paid}`);
     if (split.mode === "items") {
       for (const line of share.lines) {
-        out.push(`  - ${line.name || "Item"}${fraction(line.sharedBy)}`);
+        out.push(`  - ${lineText(line)}`);
       }
     }
   }

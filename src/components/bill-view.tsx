@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Camera, Check, ChevronLeft, Pencil, Plus, Send } from "lucide-react";
+import { AlertTriangle, Camera, Check, ChevronLeft, Minus, Pencil, Plus, Send } from "lucide-react";
 import { BigButton, Mark, PAGE, PaidLine, Rolling, Segment, Sheet, Stamp, cx } from "./ui";
 import { ChargeForm, ItemForm, MerchantForm, PersonForm, ShareForm, TotalForm } from "./sheets";
 import { billTotals, newId, type Bill } from "@/lib/bill";
@@ -12,7 +12,7 @@ import type { Session } from "@/lib/session";
 import { shareText } from "@/lib/share-text";
 import { buildSnapshot } from "@/lib/shared";
 import { ShareError, createShare, fetchShared, markPaid, shareUrl, updateShare } from "@/lib/shared-client";
-import { computeSplit, type SplitResult } from "@/lib/split";
+import { computeSplit, countOwners, servings, type SplitResult } from "@/lib/split";
 
 const shortFmt = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -90,6 +90,15 @@ export function BillView({
   const toggle = (itemId: string) => {
     const owners = assignments[itemId] ?? [];
     const next = owners.includes(active.id) ? owners.filter((id) => id !== active.id) : [...owners, active.id];
+    patch({ assignments: { ...assignments, [itemId]: next } });
+  };
+
+  /** Hand one serving of a line to the active person, or take one back. */
+  const serve = (itemId: string, change: 1 | -1) => {
+    const owners = assignments[itemId] ?? [];
+    const last = owners.lastIndexOf(active.id);
+    if (change === -1 && last < 0) return;
+    const next = change === 1 ? [...owners, active.id] : owners.filter((_, i) => i !== last);
     patch({ assignments: { ...assignments, [itemId]: next } });
   };
 
@@ -200,7 +209,7 @@ export function BillView({
       <div className="min-w-0">
         <p className="text-[18px] leading-6 font-semibold break-words">Ketuk yang dimakan {active.name}</p>
         <p className={cx("text-[15px] leading-5", unassignedCount > 0 ? "text-warn" : "text-ink/80")}>
-          {unassignedCount > 0 ? `${unassignedCount} item belum dipilih` : "Semua item sudah ada yang pilih"}
+          {unassignedCount > 0 ? `${unassignedCount} item belum habis dibagi` : "Semua item sudah habis dibagi"}
         </p>
       </div>
       <button
@@ -301,6 +310,7 @@ export function BillView({
                         owners={(assignments[item.id] ?? []).filter((id) => indexOf(id) >= 0)}
                         activeId={equal ? null : active.id}
                         onToggle={() => toggle(item.id)}
+                        onServe={(change) => serve(item.id, change)}
                         onEdit={() => openEdit({ kind: "item", id: item.id })}
                       />
                     ))}
@@ -578,7 +588,13 @@ function PenTray({
   );
 }
 
-/** A line on the receipt. With a pen in hand, tapping marks it; otherwise tapping corrects it. */
+const STEP =
+  "grid size-11 place-items-center rounded-[8px] transition-colors duration-150 -outline-offset-2 enabled:hover:bg-ink/8 disabled:text-ink/30";
+
+/**
+ * A line on the receipt. With a pen in hand, tapping marks it, or takes one
+ * serving when the line has several; otherwise tapping corrects it.
+ */
 function ItemLine({
   item,
   currency,
@@ -586,6 +602,7 @@ function ItemLine({
   owners,
   activeId,
   onToggle,
+  onServe,
   onEdit,
 }: {
   item: Bill["items"][number];
@@ -594,6 +611,7 @@ function ItemLine({
   owners: string[];
   activeId: string | null;
   onToggle: () => void;
+  onServe: (change: 1 | -1) => void;
   onEdit: () => void;
 }) {
   const name = item.name || "Item";
@@ -603,6 +621,17 @@ function ItemLine({
       {item.quantity !== 1 && `${fmtQty(item.quantity)}x `}
       {name}
     </>
+  );
+
+  const editButton = (
+    <button
+      type="button"
+      onClick={onEdit}
+      aria-label={`Ubah ${name}`}
+      className="-mr-2 grid size-11 flex-none place-items-center rounded-[6px] text-ink/70 transition-colors duration-150 hover:text-ink"
+    >
+      <Pencil aria-hidden className="size-4" strokeWidth={1.75} />
+    </button>
   );
 
   if (activeId === null) {
@@ -622,6 +651,77 @@ function ItemLine({
   }
 
   const mine = owners.includes(activeId);
+  const total = servings(item);
+  if (total > 1) {
+    const counts = countOwners(item, owners);
+    const taken = owners.length;
+    const myCount = counts.get(activeId) ?? 0;
+    const who = people.find((p) => p.id === activeId)?.name ?? "";
+    // Everything is handed out: someone new can still join in, but nobody can take more.
+    const canTake = taken < total || myCount === 0;
+    const each = (parts: number) => amount(roundUnit(item.lineTotal / parts, currency), currency);
+    return (
+      <li data-on={mine} className="marked my-1 py-2">
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={() => canTake && onServe(1)}
+            aria-disabled={!canTake}
+            aria-label={`${name}, ${each(total)} per porsi, ${taken} dari ${total} diambil. Tambah 1 untuk ${who}`}
+            className="min-h-11 min-w-0 flex-1 rounded-[6px] text-left"
+          >
+            <span className="flex items-baseline gap-3 text-[17px] leading-[22px]">
+              <span className="min-w-0 flex-1 break-words">{label}</span>
+              <span className="flex-none">{price}</span>
+            </span>
+            <span className="block text-[15px] leading-5 text-ink/70">{each(total)} per porsi</span>
+          </button>
+          {editButton}
+        </div>
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[15px] leading-5 text-ink/70">
+            {[...counts].map(([id, count]) => {
+              const i = people.findIndex((p) => p.id === id);
+              return (
+                <span key={id} className="flex items-center gap-1">
+                  <Mark name={people[i].name} index={i} size={22} />
+                  <span className="sr-only">{people[i].name} </span>
+                  {count > 1 && `${count}x`}
+                </span>
+              );
+            })}
+            <span>
+              {taken === 0
+                ? "Belum diambil, dibagi ke semua"
+                : taken < total
+                  ? `Sisa ${total - taken}, dibagi ke semua`
+                  : taken === total
+                    ? "Habis dibagi"
+                    : `${total} porsi dibagi ${taken}, masing-masing ${each(taken)}`}
+            </span>
+          </div>
+          <div role="group" aria-label={`${name} untuk ${who}`} className="flex flex-none items-center rounded-[8px] bg-ink/8">
+            <button
+              type="button"
+              onClick={() => onServe(-1)}
+              disabled={myCount === 0}
+              aria-label={`Kurangi 1 ${name}`}
+              className={STEP}
+            >
+              <Minus aria-hidden className="size-4" strokeWidth={2} />
+            </button>
+            <span aria-live="polite" className="min-w-6 text-center text-[17px] font-semibold">
+              {myCount}
+            </span>
+            <button type="button" onClick={() => onServe(1)} disabled={!canTake} aria-label={`Tambah 1 ${name}`} className={STEP}>
+              <Plus aria-hidden className="size-4" strokeWidth={2} />
+            </button>
+          </div>
+        </div>
+      </li>
+    );
+  }
+
   return (
     <li data-on={mine} className="marked my-1 flex items-center">
       <button
@@ -655,14 +755,7 @@ function ItemLine({
           )}
         </span>
       </button>
-      <button
-        type="button"
-        onClick={onEdit}
-        aria-label={`Ubah ${name}`}
-        className="-mr-2 grid size-11 flex-none place-items-center rounded-[6px] text-ink/70 transition-colors duration-150 hover:text-ink"
-      >
-        <Pencil aria-hidden className="size-4" strokeWidth={1.75} />
-      </button>
+      {editButton}
     </li>
   );
 }

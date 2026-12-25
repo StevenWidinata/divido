@@ -65,6 +65,16 @@ export function FriendMissing({ reason }: { reason: "missing" | "error" }) {
   );
 }
 
+type Line = SharedBill["snapshot"]["people"][number]["lines"][number];
+
+/** How much of an item was this friend's, or nothing to add when it was all theirs. */
+function portionNote(l: Line) {
+  if (l.rest) return `sisa ${l.rest} dibagi ${l.sharedBy} orang`;
+  if (l.count) return `${l.count} porsi`;
+  if (l.parts) return `${l.parts} dari ${l.sharedBy} bagian`;
+  return l.sharedBy > 1 ? `dibagi ${l.sharedBy} orang` : null;
+}
+
 const meKey = (slug: string) => `divido:me:${slug}`;
 
 /** Copies a bank or e-wallet number: the longest run of digits, or the whole text. */
@@ -155,10 +165,10 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
   const canPay = owes && !iPaid;
   const meIndex = me ? s.people.indexOf(me) : 0;
   // Lines are matched by name, so a name that appears twice is left unmarked.
-  const myLine = (name: string) =>
+  const myLines = (name: string) =>
     me && s.mode === "items" && s.items.filter((it) => it.name === name).length === 1
-      ? me.lines.find((l) => l.name === name)
-      : undefined;
+      ? me.lines.filter((l) => l.name === name)
+      : [];
 
   const payButton = me && (
     <BigButton onClick={() => togglePaid(me.id, true)} disabled={busy}>
@@ -315,19 +325,18 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
                 <h2 className="cap pb-2">{me && s.mode === "items" ? "Yang kamu makan" : "Rincian struk"}</h2>
                 <ul>
                   {s.items.map((it, i) => {
-                    const mine = myLine(it.name);
+                    const mine = myLines(it.name);
+                    const note = mine.map(portionNote).filter(Boolean).join(", ");
                     return (
                       <li
                         key={i}
-                        data-on={!!mine}
+                        data-on={mine.length > 0}
                         className="marked my-1 flex min-h-10 items-center gap-3 py-2 text-[17px] leading-[22px]"
                       >
                         <span className="min-w-0 flex-1 break-words">
                           {it.quantity !== 1 && `${it.quantity}x `}
                           {it.name}
-                          {mine && mine.sharedBy > 1 && (
-                            <span className="block text-[15px] leading-5 text-ink/70">dibagi {mine.sharedBy} orang</span>
-                          )}
+                          {note && <span className="block text-[15px] leading-5 text-ink/70">{note}</span>}
                         </span>
                         <span className="flex-none">{amount(it.lineTotal, cur)}</span>
                       </li>
