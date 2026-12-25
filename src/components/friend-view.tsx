@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, Copy } from "lucide-react";
+import { AlertTriangle, Check, Copy, Lock } from "lucide-react";
 import { ItemLine } from "./item-line";
 import { BRAND, BigButton, Mark, PAGE, PaidLine, Rolling, Shell, Stamp, cx } from "./ui";
 import { amount, money } from "@/lib/money";
+import { servings } from "@/lib/split";
 import { personColor } from "@/lib/people";
 import { applyPicks, openItems, pickableItems, snapshotAssignments, type Picks } from "@/lib/picks";
 import type { SharedBill } from "@/lib/shared";
@@ -94,7 +95,8 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
 
   // Taps show at once and are saved one request at a time; the last state always wins.
   const [draft, setDraft] = useState<Picks | null>(null);
-  const waiting = useRef<{ personId: string; picks: Picks } | null>(null);
+  const waiting = useRef<{ personId: string; picks: Picks; join: string[] } | null>(null);
+  const [short, setShort] = useState<{ name: string; canJoin: boolean } | null>(null);
   const saving = useRef(false);
   const edits = useRef(0);
 
@@ -130,6 +132,7 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
     setMeId(null);
     setError(null);
     setDraft(null);
+    setShort(null);
     try {
       localStorage.removeItem(meKey(slug));
     } catch {
@@ -175,11 +178,14 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
   const sendPicks = async () => {
     if (saving.current) return;
     saving.current = true;
+    let failed = false;
     setError(null);
     try {
       while (waiting.current) {
         const sending = waiting.current;
-        const saved = await savePicks(slug, sending.personId, sending.picks);
+        const saved = await savePicks(slug, sending.personId, sending.picks, sending.join);
+        const missed = saved.snapshot.items.find((i) => i.id === saved.short[0]);
+        if (missed) setShort({ name: missed.name, canJoin: !missed.owners?.includes(sending.personId) });
         if (waiting.current === sending) {
           waiting.current = null;
           setBill(saved);
@@ -187,11 +193,14 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
         }
       }
     } catch (e) {
+      // Often because the bill was just locked or closed: show how it is now.
+      failed = true;
       waiting.current = null;
       setDraft(null);
       setError(e instanceof ShareError ? e.message : "Pilihanmu gagal disimpan. Coba lagi.");
     } finally {
       saving.current = false;
+      if (failed) refresh();
     }
   };
 
@@ -210,8 +219,14 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
         ? waiting.current.picks
         : Object.fromEntries(items.map((i) => [i.id, (saved[i.id] ?? []).filter((id) => id === me.id).length]));
     const picks = { ...mine, [itemId]: Math.max(0, change(mine[itemId] ?? 0)) };
+    // Tapping a line that is visibly all taken means sharing it.
+    const item = items.find((i) => i.id === itemId);
+    const others = (assignments[itemId] ?? []).filter((id) => id !== me.id).length;
+    const joining = !!item && servings(item) > 1 && others >= servings(item);
+    const before = waiting.current?.personId === me.id ? waiting.current.join : [];
+    setShort(null);
     edits.current += 1;
-    waiting.current = { personId: me.id, picks };
+    waiting.current = { personId: me.id, picks, join: joining ? [...before, itemId] : before };
     setDraft(picks);
     void sendPicks();
   };
@@ -281,6 +296,14 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
             >
               <div className="paper px-5 pt-4 pb-6 md:px-7">
                 <h2 className="cap pb-2">{picking ? "Ketuk yang kamu makan" : me && s.mode === "items" ? "Yang kamu makan" : "Rincian struk"}</h2>
+                <div role="status">
+                  {picking && short && (
+                    <p className="pb-2 text-[15px] leading-5 text-warn">
+                      {short.name} sudah keburu habis diambil teman lain.
+                      {short.canJoin && " Ketuk lagi kalau mau ikut berbagi."}
+                    </p>
+                  )}
+                </div>
                 <ul>
                   {picking &&
                     items.map((it) => (
@@ -395,6 +418,12 @@ export function FriendView({ slug, initial }: { slug: string; initial: SharedBil
                     {meIsPayer ? "Sudah masuk ke kamu" : payer ? `Bayar ke ${payer.name}` : "Bagian kamu"}
                   </p>
                   <Rolling text={money(meIsPayer ? collected : me.amount, cur)} className="figure mt-1" />
+                  {s.locked && (
+                    <p className="mt-2 flex items-center gap-2 text-[16px] leading-[22px] text-done">
+                      <Lock aria-hidden className="size-4 flex-none" strokeWidth={2} />
+                      Sudah final, jumlahnya tidak berubah lagi
+                    </p>
+                  )}
                   {picking && open > 0 && (
                     <p className="mt-2 text-[16px] leading-[22px] text-warn">
                       {pickedAny ? "" : "Ketuk dulu yang kamu makan. "}

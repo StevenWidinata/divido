@@ -59,9 +59,13 @@ export function markPaid(slug: string, personId: string, paid: boolean) {
   return call<void>(`/api/bills/${slug}/paid`, json({ personId, paid }));
 }
 
-/** Save everything one person picked; returns the bill with the new amounts. */
-export function savePicks(slug: string, personId: string, picks: Picks) {
-  return call<SharedBill>(`/api/bills/${slug}/picks`, json({ personId, picks }));
+/**
+ * Save everything one person picked; returns the bill with the new amounts, and
+ * in `short` the items there weren't enough servings of. `join` lists items that
+ * are all taken but that this person wants to share anyway.
+ */
+export function savePicks(slug: string, personId: string, picks: Picks, join: string[]) {
+  return call<SharedBill & { short: string[] }>(`/api/bills/${slug}/picks`, json({ personId, picks, join }));
 }
 
 export function shareUrl(slug: string) {

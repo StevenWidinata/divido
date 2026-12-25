@@ -38,14 +38,48 @@ export function applyPicks(assignments: Assignments, items: Item[], personId: st
 }
 
 /** Picks saved after the ones already taken in. Times all come from the same database column. */
-function unseen(list: FriendPicks[], people: { id: string }[], applied: Record<string, string> | undefined) {
+export function unseen(list: FriendPicks[], people: { id: string }[], applied: Record<string, string> | undefined) {
   const ids = new Set(people.map((p) => p.id));
   return list.filter((p) => ids.has(p.personId) && Date.parse(p.at) > Date.parse(applied?.[p.personId] ?? "1970-01-01"));
 }
 
-/** Take new picks into the creator's bill. Returns the same session when there are none. */
-export function mergePicks(session: Session, list: FriendPicks[]): Session {
-  if (!session.friendsPick) return session;
+/**
+ * Keep one person from taking servings someone else already has. Going up is
+ * limited to what is left; sharing a line that is all taken has to be asked for
+ * (`join`). A line that is a single thing can always be shared.
+ */
+export function fairPicks(
+  items: (Item & { name: string })[],
+  assignments: Assignments,
+  personId: string,
+  picks: Picks,
+  join: string[],
+): { picks: Picks; short: string[] } {
+  const fair = cleanPicks(items, picks);
+  const short: string[] = [];
+  for (const item of items) {
+    const wanted = countOf(fair, item.id);
+    const total = servings(item);
+    if (total === 1 || wanted === 0) continue;
+    const owners = assignments[item.id] ?? [];
+    const mine = owners.filter((id) => id === personId).length;
+    const left = Math.max(0, total - (owners.length - mine));
+    if (wanted <= Math.max(mine, left)) continue;
+    const allowed = mine === 0 && left === 0 && join.includes(item.id) ? 1 : Math.max(mine, left);
+    if (allowed > 0) fair[item.id] = allowed;
+    else delete fair[item.id];
+    if (allowed < wanted) short.push(item.id);
+  }
+  return { picks: fair, short };
+}
+
+/**
+ * Take new picks into the creator's bill. Returns the same session when there
+ * are none. A locked bill takes none, except the last ones saved before the
+ * lock reached the server (`lastCall`).
+ */
+export function mergePicks(session: Session, list: FriendPicks[], lastCall = false): Session {
+  if (!session.friendsPick || (session.locked && !lastCall)) return session;
   const fresh = unseen(list, session.people, session.picksApplied);
   if (fresh.length === 0) return session;
   let assignments = session.assignments;
@@ -59,7 +93,7 @@ type PickableItem = Snapshot["items"][number] & { id: string };
 
 /** The snapshot's items, when friends may pick from them. */
 export function pickableItems(s: Snapshot): PickableItem[] | null {
-  if (!s.friendsPick || s.mode !== "items") return null;
+  if (!s.friendsPick || s.locked || s.mode !== "items") return null;
   const items = s.items.filter((i): i is PickableItem => i.id !== undefined);
   return items.length > 0 && items.length === s.items.length ? items : null;
 }

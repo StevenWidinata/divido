@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Camera, Check, ChevronLeft, Pencil, Plus, Send } from "lucide-react";
+import { AlertTriangle, Camera, Check, ChevronLeft, Lock, Pencil, Plus, Send } from "lucide-react";
 import { ItemLine } from "./item-line";
 import { BigButton, PAGE, PaidLine, Rolling, Segment, Sheet, Stamp, cx } from "./ui";
 import { ChargeForm, ItemForm, MerchantForm, PersonForm, ShareForm, TotalForm } from "./sheets";
@@ -170,6 +170,18 @@ export function BillView({
   const unassignedCount = split.unassigned.length;
 
   const equal = mode === "equal";
+  const locked = !!session.locked;
+  const setLock = async (on: boolean) => {
+    if (on && session.share) {
+      // Take in picks that arrived since the last look, then close.
+      const latest = await fetchShared(session.share.slug).catch(() => null);
+      if (latest) {
+        setSession((s) => (s ? { ...mergePicks(s, latest.picks), locked: true } : s));
+        return;
+      }
+    }
+    patch({ locked: on });
+  };
   // Without rounding, shares can differ by a rupiah.
   const perPerson = Math.max(...split.shares.map((s) => s.amount));
   const exact = split.shares.every((s) => s.amount === perPerson);
@@ -177,14 +189,16 @@ export function BillView({
   const paidCount = debtors.filter((p) => paidIds.includes(p.id)).length;
 
   const tray = (layout: "row" | "grid") => (
-    <PenTray
-      layout={layout}
-      split={split}
-      currency={cur}
-      activeId={equal ? null : active.id}
-      onTap={tapPerson}
-      onAdd={people.length < MAX_PEOPLE ? addPerson : undefined}
-    />
+    <fieldset disabled={locked} className="contents [&:disabled_button]:pointer-events-none">
+      <PenTray
+        layout={layout}
+        split={split}
+        currency={cur}
+        activeId={equal ? null : active.id}
+        onTap={tapPerson}
+        onAdd={!locked && people.length < MAX_PEOPLE ? addPerson : undefined}
+      />
+    </fieldset>
   );
   const send = (
     <BigButton disabled={bill.items.length === 0} onClick={openShare}>
@@ -193,17 +207,37 @@ export function BillView({
     </BigButton>
   );
   const modes = (
-    <Segment
-      label="Cara membagi"
-      value={mode}
-      onChange={(m) => patch({ mode: m })}
-      options={[
-        { value: "equal", label: "Bagi rata" },
-        { value: "items", label: "Per item" },
-      ]}
-    />
+    <fieldset disabled={locked} className="contents [&:disabled_button]:pointer-events-none">
+      <Segment
+        label="Cara membagi"
+        value={mode}
+        onChange={(m) => patch({ mode: m })}
+        options={[
+          { value: "equal", label: "Bagi rata" },
+          { value: "items", label: "Per item" },
+        ]}
+      />
+    </fieldset>
   );
   const pickedCount = people.filter((p) => session.picksApplied?.[p.id]).length;
+  const lockedNote = (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-[18px] leading-6 font-semibold">
+          <Lock aria-hidden className="size-[18px] flex-none" strokeWidth={2} />
+          Tagihan terkunci
+        </p>
+        <p className="text-[15px] leading-5 text-ink/80">Jumlah tiap orang sudah final</p>
+      </div>
+      <button
+        type="button"
+        onClick={() => void setLock(false)}
+        className="-mr-3 h-11 flex-none px-3 text-[15px] underline underline-offset-4"
+      >
+        Buka lagi
+      </button>
+    </div>
+  );
   /* What to do now, or the answer when there is nothing left to do. */
   const lead = equal ? (
     <div>
@@ -211,7 +245,10 @@ export function BillView({
       <p className="mt-1 text-[16px] leading-5">
         {people.length === 1 ? "dibayar sendiri" : `${exact ? "per orang" : "paling banyak per orang"}, dari total ${money(split.payable, cur)}`}
       </p>
+      {locked && <div className="mt-4">{lockedNote}</div>}
     </div>
+  ) : locked ? (
+    lockedNote
   ) : (
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
@@ -223,6 +260,16 @@ export function BillView({
           <p className="text-[15px] leading-5 text-ink/80">
             {pickedCount} dari {people.length} orang sudah pilih lewat link
           </p>
+        )}
+        {session.friendsPick && session.share && unassignedCount === 0 && (
+          <button
+            type="button"
+            onClick={() => void setLock(true)}
+            className="mt-2 flex h-11 items-center gap-2 rounded-[8px] bg-ink/8 px-4 text-[15px] font-medium transition-colors duration-150 hover:bg-ink/12"
+          >
+            <Lock aria-hidden className="size-4" strokeWidth={1.75} />
+            Kunci tagihan
+          </button>
         )}
       </div>
       <button
@@ -310,7 +357,7 @@ export function BillView({
                       Belum ada item. Tambahkan yang dipesan satu per satu.
                     </p>
                   )}
-                  {equal && bill.items.length > 0 && (
+                  {equal && !locked && bill.items.length > 0 && (
                     <p className="pt-1 pb-2 text-[15px] leading-5 text-ink/70">Ketuk baris yang salah baca untuk mengubah</p>
                   )}
                   <ul>
@@ -320,8 +367,9 @@ export function BillView({
                         item={item}
                         currency={cur}
                         people={people}
-                        owners={(assignments[item.id] ?? []).filter((id) => indexOf(id) >= 0)}
+                        owners={locked && equal ? [] : (assignments[item.id] ?? []).filter((id) => indexOf(id) >= 0)}
                         activeId={equal ? null : active.id}
+                        readOnly={locked}
                         onToggle={() => toggle(item.id)}
                         onServe={(change) => serve(item.id, change)}
                         onServeAll={() => serveAll(item)}
@@ -329,8 +377,9 @@ export function BillView({
                       />
                     ))}
                   </ul>
-                  <AddLine onClick={addItem}>{nothingPrinted ? "Tambah item" : "Tambah item yang terlewat"}</AddLine>
+                  {!locked && <AddLine onClick={addItem}>{nothingPrinted ? "Tambah item" : "Tambah item yang terlewat"}</AddLine>}
 
+                  <fieldset disabled={locked} className="contents [&:disabled_button]:pointer-events-none">
                   <div className="mt-2 border-t border-dashed border-ink/40 pt-2 text-[16px]">
                     <p className="flex h-10 items-center justify-between text-ink/70">
                       <span>Subtotal</span>
@@ -349,7 +398,7 @@ export function BillView({
                       </button>
                     ))}
                     {bill.pricesIncludeTax && <p className="py-2 text-[15px] text-ink/70">Harga di struk sudah termasuk pajak</p>}
-                    <AddLine onClick={addCharge}>Pajak, service atau diskon</AddLine>
+                    {!locked && <AddLine onClick={addCharge}>Pajak, service atau diskon</AddLine>}
                   </div>
 
                   <div className="mt-2 border-t border-dashed border-ink/40 pt-2 pb-5">
@@ -378,6 +427,7 @@ export function BillView({
                       )
                     )}
                   </div>
+                  </fieldset>
                 </div>
               </section>
 
@@ -513,12 +563,15 @@ export function BillView({
           onRound={(r) => patch({ roundTo: r })}
           friendsPick={!!session.friendsPick && !equal}
           onFriendsPick={(on) => patch(on ? { friendsPick: true, mode: "items" } : { friendsPick: false })}
+          locked={locked}
+          onLock={(on) => void setLock(on)}
+          leftovers={equal ? 0 : unassignedCount}
           onTransfer={onTransfer}
           link={shared.link}
           linkState={shared.state}
           linkError={shared.error}
           onRetryLink={shared.ensure}
-          getText={() => shareText({ bill, split, payer, transferInfo, link: shared.link, friendsPick: session.friendsPick })}
+          getText={() => shareText({ bill, split, payer, transferInfo, link: shared.link, friendsPick: session.friendsPick && !locked })}
         />
       </Sheet>
     </>
@@ -637,6 +690,7 @@ function useSharedBill(
   const snapshotKey = JSON.stringify(snapshot);
   const sentKey = useRef<string | null>(null);
   const creating = useRef(false);
+  const [attempt, setAttempt] = useState(0);
 
   const ensure = useCallback(async () => {
     if (share || creating.current) return;
@@ -660,6 +714,7 @@ function useSharedBill(
   // Send edits to the shared page, a moment after the last change.
   useEffect(() => {
     if (!share || sentKey.current === snapshotKey) return;
+    let again: ReturnType<typeof setTimeout> | undefined;
     const t = setTimeout(() => {
       updateShare(share, JSON.parse(snapshotKey))
         .then(() => {
@@ -669,11 +724,25 @@ function useSharedBill(
           // The link expired or isn't ours any more: forget it; the next share makes a new one.
           if (e instanceof ShareError && (e.status === 404 || e.status === 403)) {
             setSession((s) => (s ? { ...s, share: null } : s));
+            return;
+          }
+          // A friend picked just before the lock: take that in, which sends the bill again.
+          if (e instanceof ShareError && e.status === 409) {
+            fetchShared(share.slug)
+              .then((b) => setSession((s) => (s ? mergePicks(s, b.picks, true) : s)))
+              .catch(() => undefined);
+          }
+          // Offline or a busy server: friends must not keep seeing old amounts, or an open bill.
+          if (e instanceof ShareError && (e.status === 0 || e.status === 409 || e.status === 429 || e.status >= 500)) {
+            again = setTimeout(() => setAttempt((n) => n + 1), 5000);
           }
         });
     }, 800);
-    return () => clearTimeout(t);
-  }, [share, snapshotKey, setSession]);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(again);
+    };
+  }, [share, snapshotKey, setSession, attempt]);
 
   // Who has paid and what friends picked: on open, when the tab comes back, and every so often.
   const every = session.friendsPick ? 8000 : 20000;

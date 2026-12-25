@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SessionSchema } from "../history";
-import { applyPicks, cleanPicks, mergePicks, openItems, pickableItems, withFriendPicks, type FriendPicks } from "../picks";
+import { applyPicks, cleanPicks, fairPicks, mergePicks, openItems, pickableItems, withFriendPicks, type FriendPicks } from "../picks";
 import { SAMPLE_BILL, SAMPLE_PEOPLE } from "../sample";
 import type { Session } from "../session";
 import { shareText } from "../share-text";
@@ -65,6 +65,32 @@ describe("friends' picks", () => {
     expect(pickableItems(s)).toBeNull();
     expect(s.items[0]).not.toHaveProperty("owners");
     expect(pickableItems(snap({ ...base, mode: "equal" }))).toBeNull();
+  });
+
+  it("never hands out more servings than there are, unless someone asks to share", () => {
+    const tea = [{ id: "t", name: "Es Teh", quantity: 3 }];
+    const fair = (owners: string[], n: number, join: string[] = []) => fairPicks(tea, { t: owners }, "me", { t: n }, join);
+    expect(fair(["a", "b"], 1)).toEqual({ picks: { t: 1 }, short: [] });
+    expect(fair(["a", "b"], 2)).toEqual({ picks: { t: 1 }, short: ["t"] });
+    expect(fair(["a", "b", "c"], 1)).toEqual({ picks: {}, short: ["t"] });
+    expect(fair(["a", "b", "c"], 1, ["t"])).toEqual({ picks: { t: 1 }, short: [] });
+    // already sharing: saving again, or something else, keeps it
+    expect(fair(["a", "b", "c", "me"], 1)).toEqual({ picks: { t: 1 }, short: [] });
+    expect(fair(["a", "b", "c", "me"], 2, ["t"])).toEqual({ picks: { t: 1 }, short: ["t"] });
+    expect(fair(["a", "me", "me"], 1)).toEqual({ picks: { t: 1 }, short: [] });
+    // a pizza is always shareable
+    expect(fairPicks([{ id: "p", name: "Pizza", quantity: 1 }], { p: ["a"] }, "me", { p: 1 }, [])).toEqual({ picks: { p: 1 }, short: [] });
+  });
+
+  it("a locked bill takes no more picks, except the last ones it missed", () => {
+    const locked = { ...base, locked: true };
+    expect(mergePicks(locked, [dini])).toBe(locked);
+    expect(mergePicks(locked, [dini], true).assignments.s4).toEqual(["dini", "dini"]);
+    const s = snap(locked);
+    expect(pickableItems(s)).toBeNull();
+    expect(withFriendPicks(s, [dini])).toBe(s);
+    expect(SnapshotSchema.parse(s)).toMatchObject({ locked: true, picksApplied: {} });
+    expect(SessionSchema.parse(locked).locked).toBe(true);
   });
 
   it("knows what is still open", () => {

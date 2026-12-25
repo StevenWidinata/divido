@@ -296,6 +296,29 @@ export function MerchantForm({ merchant, onSave }: { merchant: string | null; on
   );
 }
 
+function SwitchRow({ on, onChange, title, note }: { on: boolean; onChange: (on: boolean) => void; title: string; note: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className="-mx-2 flex w-[calc(100%_+_16px)] items-center justify-between gap-4 rounded-[8px] px-2 py-2 text-left transition-colors duration-150 hover:bg-ink/5"
+    >
+      <span className="min-w-0">
+        <span className="block text-[17px] leading-6 font-medium">{title}</span>
+        <span className="block text-[15px] leading-5 text-ink/70">{note}</span>
+      </span>
+      <span
+        aria-hidden
+        className={cx("flex h-7 w-12 flex-none items-center rounded-full p-1 transition-colors duration-150", on ? "bg-ink" : "bg-ink/30")}
+      >
+        <span className={cx("size-5 rounded-full bg-paper transition-transform duration-150", on && "translate-x-5")} />
+      </span>
+    </button>
+  );
+}
+
 const ROUND_OPTIONS: { value: RoundTo; label: string }[] = [
   { value: 0, label: "Tanpa" },
   { value: 100, label: "Rp 100" },
@@ -319,6 +342,9 @@ export function ShareForm({
   onRetryLink,
   friendsPick,
   onFriendsPick,
+  locked,
+  onLock,
+  leftovers,
 }: {
   currency: string;
   people: Person[];
@@ -335,6 +361,10 @@ export function ShareForm({
   onRetryLink: () => void;
   friendsPick: boolean;
   onFriendsPick: (on: boolean) => void;
+  locked: boolean;
+  onLock: (on: boolean) => void;
+  /** items not fully taken yet */
+  leftovers: number;
 }) {
   const id = useId();
   const [done, setDone] = useState<"wa" | "text" | "link" | "blocked" | null>(null);
@@ -393,31 +423,26 @@ export function ShareForm({
       )}
 
       {people.length > 1 && (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={friendsPick}
-          onClick={() => onFriendsPick(!friendsPick)}
-          className="-mx-2 mt-5 flex w-[calc(100%_+_16px)] items-center justify-between gap-4 rounded-[8px] px-2 py-2 text-left transition-colors duration-150 hover:bg-ink/5"
-        >
-          <span className="min-w-0">
-            <span className="block text-[17px] leading-6 font-medium">Teman pilih sendiri yang dimakan</span>
-            <span className="block text-[15px] leading-5 text-ink/70">
-              Mereka ketuk pesanannya di link, tagihanmu ikut berubah.
-            </span>
-          </span>
-          <span
-            aria-hidden
-            className={cx(
-              "flex h-7 w-12 flex-none items-center rounded-full p-1 transition-colors duration-150",
-              friendsPick ? "bg-ink" : "bg-ink/30",
-            )}
-          >
-            <span
-              className={cx("size-5 rounded-full bg-paper transition-transform duration-150", friendsPick && "translate-x-5")}
+        <div className="mt-5">
+          {!locked && (
+            <SwitchRow
+              on={friendsPick}
+              onChange={onFriendsPick}
+              title="Teman pilih sendiri yang dimakan"
+              note="Mereka ketuk pesanannya di link, tagihanmu ikut berubah."
             />
-          </span>
-        </button>
+          )}
+          <SwitchRow
+            on={locked}
+            onChange={onLock}
+            title="Kunci tagihan"
+            note={
+              leftovers > 0 && !locked
+                ? `Jumlahnya jadi final. ${leftovers} item yang belum habis dibagi ke semua.`
+                : "Jumlahnya jadi final. Bisa dibuka lagi kapan saja."
+            }
+          />
+        </div>
       )}
 
       <label htmlFor={`${id}tr`} className="cap mt-6 block">
@@ -438,7 +463,7 @@ export function ShareForm({
         Rekening atau e-wallet. Boleh dikosongkan.
       </p>
 
-      {isWholeUnit(currency) && people.length > 1 && (
+      {!locked && isWholeUnit(currency) && people.length > 1 && (
         <>
           <p className="cap mt-6 mb-3">Bulatkan bagian tiap orang ke atas</p>
           <Segment

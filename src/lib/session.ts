@@ -18,6 +18,8 @@ export type Session = {
   share?: { slug: string; editToken: string } | null;
   /** friends may pick their own food from the shared link */
   friendsPick?: boolean;
+  /** the amounts are final: nothing that changes them can be edited until it is opened again */
+  locked?: boolean;
   /** person id -> time of their latest picks already taken into `assignments` */
   picksApplied?: Record<string, string>;
   /** who has transferred, as ticked on this device; a shared link keeps its own list */

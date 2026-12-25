@@ -33,6 +33,8 @@ export async function PUT(request: Request, ctx: RouteContext<"/api/bills/[slug]
     const result = await updateBill(slug, token, parsed.data.snapshot);
     if (result === "not_found") return fail(404, "Tagihan tidak ditemukan atau sudah kedaluwarsa.");
     if (result === "forbidden") return fail(403, "Tidak boleh mengubah tagihan ini.");
+    // Locking would drop a pick the creator hasn't seen: they take it in first, then lock again.
+    if (result === "missed_picks") return fail(409, "Ada pilihan teman yang baru masuk.");
     return new Response(null, { status: 204 });
   } catch (e) {
     return serverError(e, "PUT /api/bills/[slug]");

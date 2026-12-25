@@ -59,6 +59,8 @@ export const SnapshotSchema = z.object({
     .max(150),
   /** friends may pick their own food; only ever set in per-item mode */
   friendsPick: z.boolean().optional(),
+  /** the creator marked the amounts as final */
+  locked: z.boolean().optional(),
   /** person id -> time of their latest picks already in this snapshot */
   picksApplied: z
     .record(z.string().min(1).max(64), z.string().max(40))
@@ -96,7 +98,7 @@ export function snapshotPeople(split: SplitResult, items: { id: string }[]): Sna
 
 export function buildSnapshot(session: Session, split: SplitResult, transferInfo: string): Snapshot {
   const { bill } = session;
-  const friendsPick = !!session.friendsPick && session.mode === "items";
+  const friendsPick = !!session.friendsPick && session.mode === "items" && !session.locked;
   const known = new Set(session.people.map((p) => p.id));
   return {
     v: 1,
@@ -117,6 +119,9 @@ export function buildSnapshot(session: Session, split: SplitResult, transferInfo
       ...(friendsPick ? { id: i.id, owners: (session.assignments[i.id] ?? []).filter((id) => known.has(id)) } : {}),
     })),
     charges: bill.charges.map((c) => ({ label: clip(c.label || "Biaya", 80), amount: c.amount })),
-    ...(friendsPick ? { friendsPick, picksApplied: session.picksApplied ?? {} } : {}),
+    ...(friendsPick ? { friendsPick } : {}),
+    ...(session.locked ? { locked: true } : {}),
+    // Also on a locked bill, so the server can tell whether a last pick was missed.
+    ...(session.friendsPick ? { picksApplied: session.picksApplied ?? {} } : {}),
   };
 }

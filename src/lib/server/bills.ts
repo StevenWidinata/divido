@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { io } from "next/cache";
-import { cleanPicks, pickableItems, withFriendPicks, type FriendPicks, type Picks } from "@/lib/picks";
+import { fairPicks, pickableItems, snapshotAssignments, unseen, withFriendPicks, type FriendPicks, type Picks } from "@/lib/picks";
 import type { SharedBill, Snapshot } from "@/lib/shared";
 
 /**
@@ -62,6 +62,7 @@ export async function createBill(snapshot: Snapshot, paid: string[] = []) {
 
 type Row = {
   id: number;
+  revision: number;
   edit_token_hash: string;
   snapshot: Snapshot;
   shared_bill_payments: { person_id: string }[];
@@ -73,7 +74,7 @@ async function findBill(slug: string): Promise<Row | null> {
   await io();
   const { data, error } = await db()
     .from("shared_bills")
-    .select("id, edit_token_hash, snapshot, shared_bill_payments(person_id), shared_bill_picks(person_id, picks, picked_at)")
+    .select("id, revision, edit_token_hash, snapshot, shared_bill_payments(person_id), shared_bill_picks(person_id, picks, picked_at)")
     .eq("slug", slug)
     .gt("expires_at", new Date().toISOString())
     .maybeSingle<Row>();
@@ -81,13 +82,18 @@ async function findBill(slug: string): Promise<Row | null> {
   return data;
 }
 
+/** Another change to the same bill got in between; read it again and retry. */
+const TRIES = 12;
+const pause = () => new Promise((r) => setTimeout(r, 15 + Math.random() * 60));
+
+const picksOf = (row: Row): FriendPicks[] =>
+  row.shared_bill_picks.map((p) => ({ personId: p.person_id, at: p.picked_at, picks: p.picks }));
+
 export async function getBill(slug: string): Promise<SharedBill | null> {
   const row = await findBill(slug);
   if (!row) return null;
   const ids = new Set(row.snapshot.people.map((p) => p.id));
-  const picks: FriendPicks[] = row.shared_bill_picks
-    .filter((p) => ids.has(p.person_id))
-    .map((p) => ({ personId: p.person_id, at: p.picked_at, picks: p.picks }));
+  const picks = picksOf(row).filter((p) => ids.has(p.personId));
   return {
     snapshot: withFriendPicks(row.snapshot, picks),
     paid: row.shared_bill_payments.map((p) => p.person_id).filter((id) => ids.has(id)),
@@ -95,18 +101,28 @@ export async function getBill(slug: string): Promise<SharedBill | null> {
   };
 }
 
-export type UpdateResult = "ok" | "not_found" | "forbidden";
+export type UpdateResult = "ok" | "not_found" | "forbidden" | "missed_picks";
 
 export async function updateBill(slug: string, editToken: string, snapshot: Snapshot): Promise<UpdateResult> {
-  const row = await findBill(slug);
-  if (!row) return "not_found";
-  if (!sameHash(row.edit_token_hash, sha256(editToken))) return "forbidden";
-  const { error } = await db()
-    .from("shared_bills")
-    .update({ snapshot, updated_at: new Date().toISOString() })
-    .eq("id", row.id);
-  if (error) throw error;
-  return "ok";
+  for (let i = 0; i < TRIES; i++) {
+    const row = await findBill(slug);
+    if (!row) return "not_found";
+    if (!sameHash(row.edit_token_hash, sha256(editToken))) return "forbidden";
+    // Locking makes amounts final, so a pick that was accepted must be in them.
+    if (snapshot.locked && pickableItems(row.snapshot) && unseen(picksOf(row), snapshot.people, snapshot.picksApplied).length > 0) {
+      return "missed_picks";
+    }
+    const { data, error } = await db()
+      .from("shared_bills")
+      .update({ snapshot, updated_at: new Date().toISOString() })
+      .eq("id", row.id)
+      .eq("revision", row.revision)
+      .select("id");
+    if (error) throw error;
+    if (data.length > 0) return "ok";
+    await pause();
+  }
+  throw new Error("updateBill: too many simultaneous changes");
 }
 
 export type PaidResult = "ok" | "not_found" | "unknown_person";
@@ -125,25 +141,36 @@ export async function setPaid(slug: string, personId: string, paid: boolean): Pr
 
 /**
  * Save what one person had. Refused when the creator hasn't opened the bill for
- * picking, or once that person is marked as paid: their amount should then stay put.
+ * picking, has locked it, or once that person is marked as paid: their amount
+ * should then stay put. Whoever is saved first gets the last serving.
  */
 export async function savePicks(
   slug: string,
   personId: string,
   picks: Picks,
-): Promise<SharedBill | "not_found" | "unknown_person" | "closed" | "paid"> {
-  const row = await findBill(slug);
-  if (!row) return "not_found";
-  const items = pickableItems(row.snapshot);
-  if (!items) return "closed";
-  if (!row.snapshot.people.some((p) => p.id === personId)) return "unknown_person";
-  if (row.shared_bill_payments.some((p) => p.person_id === personId)) return "paid";
-  const { error } = await db()
-    .from("shared_bill_picks")
-    .upsert(
-      { bill_id: row.id, person_id: personId, picks: cleanPicks(items, picks), picked_at: new Date().toISOString() },
-      { onConflict: "bill_id,person_id" },
-    );
-  if (error) throw error;
-  return (await getBill(slug)) ?? "not_found";
+  join: string[],
+): Promise<(SharedBill & { short: string[] }) | "not_found" | "unknown_person" | "locked" | "closed" | "paid"> {
+  for (let i = 0; i < TRIES; i++) {
+    const row = await findBill(slug);
+    if (!row) return "not_found";
+    if (row.snapshot.locked) return "locked";
+    const items = pickableItems(withFriendPicks(row.snapshot, picksOf(row)));
+    if (!items) return "closed";
+    if (!row.snapshot.people.some((p) => p.id === personId)) return "unknown_person";
+    if (row.shared_bill_payments.some((p) => p.person_id === personId)) return "paid";
+    const fair = fairPicks(items, snapshotAssignments(items), personId, picks, join);
+    const { data, error } = await db().rpc("save_shared_picks", {
+      p_bill_id: row.id,
+      p_person_id: personId,
+      p_picks: fair.picks,
+      p_revision: row.revision,
+    });
+    if (error) throw error;
+    if (data === true) {
+      const bill = await getBill(slug);
+      return bill ? { ...bill, short: fair.short } : "not_found";
+    }
+    await pause();
+  }
+  throw new Error("savePicks: too many simultaneous changes");
 }

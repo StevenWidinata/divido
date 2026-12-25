@@ -25,6 +25,7 @@ export function ItemLine({
   onServe,
   onServeAll,
   onEdit,
+  readOnly,
 }: {
   item: BillItem;
   currency: string;
@@ -37,6 +38,8 @@ export function ItemLine({
   onServeAll?: () => void;
   /** left out where the receipt can't be corrected */
   onEdit?: () => void;
+  /** a locked bill: show who had it, change nothing */
+  readOnly?: boolean;
 }) {
   const name = item.name || "Item";
   const price = amount(item.lineTotal, currency);
@@ -46,6 +49,31 @@ export function ItemLine({
       {name}
     </>
   );
+
+  if (readOnly) {
+    return (
+      <li className="py-2 text-[17px] leading-[22px]">
+        <span className="flex items-baseline gap-3">
+          <span className="min-w-0 flex-1 break-words">{label}</span>
+          <span className="flex-none">{price}</span>
+        </span>
+        {owners.length > 0 && (
+          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] leading-5 text-ink/70">
+            {[...countOwners(item, owners)].map(([id, count]) => {
+              const i = people.findIndex((p) => p.id === id);
+              return (
+                <span key={id} className="flex items-center gap-1">
+                  <Mark name={people[i].name} index={i} size={22} />
+                  <span className="sr-only">{people[i].name} </span>
+                  {count > 1 && `${count}x`}
+                </span>
+              );
+            })}
+          </span>
+        )}
+      </li>
+    );
+  }
 
   const editButton = onEdit && (
     <button
